@@ -72,8 +72,8 @@ export default function manifest(): MetadataRoute.Manifest {
         icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }],
       },
       {
-        name: "Needs review",
-        url: "/dashboard?tab=review",
+        name: "Returns & refunds",
+        url: "/dashboard?tab=returns",
         icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }],
       },
     ],

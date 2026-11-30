@@ -7,6 +7,7 @@ import { z } from "zod";
 import { CountdownChip } from "@/components/purchases/countdown-chip";
 import { DeletePurchaseButton } from "@/components/purchases/delete-purchase-button";
 import { EmailProvenance } from "@/components/purchases/email-provenance";
+import { ItemJourney } from "@/components/purchases/item-journey";
 import { OrderProgress } from "@/components/purchases/order-progress";
 import { ReviewCallout } from "@/components/purchases/review-callout";
 import { StatusActions } from "@/components/purchases/status-actions";
@@ -59,6 +60,10 @@ async function PurchaseContent({
         ? `${p.items[0].name} + ${p.items.length - 1} more`
         : p.storeName;
   const money = formatMoney(p.totalAmount, p.currency);
+  const expected = expectedDelivery(p);
+  // Returns open once delivered, or once the expected date has passed.
+  const delivered =
+    orderStage(p) === "delivered" || (expected !== null && expected < p.today);
 
   return (
     <article className="grid gap-6">
@@ -91,12 +96,14 @@ async function PurchaseContent({
         />
       ) : null}
 
-      {p.status !== "returned" && p.status !== "cancelled" ? (
+      {p.status !== "cancelled" ? (
         <OrderProgress
           purchaseId={p.id}
           stage={orderStage(p)}
           orderDate={p.orderDate}
-          expected={expectedDelivery(p)}
+          shippedOn={p.shippedOn}
+          outForDeliveryOn={p.outForDeliveryOn}
+          expected={expected}
           deliveredOn={
             p.deliveryDate && !p.deliveryDateEstimated ? p.deliveryDate : null
           }
@@ -115,7 +122,12 @@ async function PurchaseContent({
         {FEATURES.warranty ? <WarrantySummary p={p} /> : null}
       </section>
 
-      <StatusActions purchaseId={p.id} status={p.status} />
+      <StatusActions
+        purchaseId={p.id}
+        status={p.status}
+        itemCount={p.items.length}
+        delivered={delivered}
+      />
 
       <section aria-labelledby="items" className="grid gap-3">
         <h2 id="items" className="font-medium">
@@ -123,7 +135,7 @@ async function PurchaseContent({
         </h2>
         <ul className="grid gap-3">
           {p.items.map((item, i) => (
-            <ItemRow key={item.id} p={p} index={i} />
+            <ItemRow key={item.id} p={p} index={i} delivered={delivered} />
           ))}
         </ul>
       </section>
@@ -190,13 +202,15 @@ const SOURCE_LABEL: Record<
   email: "stated in the order email",
   category: "store policy for this category",
   store: "store policy",
+  default: "our estimate — change it if the store says otherwise",
 };
 
 function ReturnSummary({ p }: { p: PurchaseDetail }) {
   const c = p.computed;
-  if (p.status === "returned") return <Line label="Return">Returned</Line>;
+  if (p.status === "returned")
+    return <Line label="Return">Returned — see the items below</Line>;
   if (p.status === "cancelled")
-    return <Line label="Return">Order cancelled</Line>;
+    return <Line label="Return">Order cancelled — see the refund below</Line>;
   if (p.status === "kept")
     return <Line label="Return">You&apos;re keeping it</Line>;
   if (c.nonReturnable)
@@ -242,7 +256,15 @@ function WarrantySummary({ p }: { p: PurchaseDetail }) {
   );
 }
 
-function ItemRow({ p, index }: { p: PurchaseDetail; index: number }) {
+function ItemRow({
+  p,
+  index,
+  delivered,
+}: {
+  p: PurchaseDetail;
+  index: number;
+  delivered: boolean;
+}) {
   const item = p.items[index];
   const c = p.computed.items[index];
   const price = formatMoney(item.unitPrice, p.currency);
@@ -258,9 +280,13 @@ function ItemRow({ p, index }: { p: PurchaseDetail; index: number }) {
     >
       <div className="flex items-start justify-between gap-3">
         <span className="font-medium break-words">{item.name}</span>
-        {item.itemStatus !== "active" ? (
-          <span className="shrink-0 text-xs text-muted-foreground capitalize">
-            {item.itemStatus === "kept" ? "Keeping" : item.itemStatus}
+        {item.itemStatus === "kept" ? (
+          <span className="shrink-0 text-xs text-muted-foreground">
+            Keeping
+          </span>
+        ) : item.itemStatus === "cancelled" ? (
+          <span className="shrink-0 text-xs text-muted-foreground">
+            Cancelled
           </span>
         ) : null}
       </div>
@@ -293,6 +319,16 @@ function ItemRow({ p, index }: { p: PurchaseDetail; index: number }) {
           Serial: <span className="font-mono">{item.serialNumber}</span>
         </span>
       ) : null}
+      <div className="mt-2">
+        <ItemJourney
+          purchaseId={p.id}
+          item={item}
+          delivered={delivered}
+          currency={p.currency}
+          orderDate={p.orderDate}
+          today={p.today}
+        />
+      </div>
     </li>
   );
 }

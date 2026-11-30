@@ -52,6 +52,7 @@ export async function sendPushToUser(
     tag: message.tag,
     actions: message.actions,
     purchaseId: message.purchaseId,
+    itemId: message.itemId ?? null,
   });
 
   let delivered = 0;

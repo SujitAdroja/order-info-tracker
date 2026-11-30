@@ -24,6 +24,7 @@ import {
 import { listPurchaseSummaries } from "@/lib/purchases/service";
 import { getCurrentUser } from "@/lib/session";
 import { ensureForwardingAddress } from "@/lib/users";
+import { formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Dashboard" };
@@ -31,12 +32,10 @@ export const metadata: Metadata = { title: "Dashboard" };
 const EMPTY: Record<DashboardTab, string> = {
   orders:
     "Nothing on its way. Orders show up here until they're delivered — forward the order email or add it by hand.",
-  returns: "No return windows open right now.",
-  warranty:
-    "Nothing under warranty yet. Electronics and appliances show up here.",
-  review: "All caught up. Nothing needs your review.",
-  history:
-    "Returned, kept-and-expired and cancelled purchases will show up here.",
+  delivered: "Delivered orders show up here while you can still return them.",
+  returns:
+    "No returns or refunds under way. Start a return from a delivered order and track it until the money is back.",
+  history: "Kept, refunded and cancelled orders will show up here.",
 };
 
 export default function DashboardPage({
@@ -109,13 +108,17 @@ async function DashboardContent({
   }
 
   const buckets = bucketPurchases(purchases, today);
-  const count = (t: DashboardTab) =>
-    buckets[t].length + (t === "review" ? unreadable.length : 0);
+  const count = (t: DashboardTab) => buckets[t].length;
   const requested = DASHBOARD_TABS.find((t) => t === rawTab);
   // Default to the first tab with something in it.
   const tab: DashboardTab =
-    requested ?? DASHBOARD_TABS.find((t) => count(t) > 0) ?? "returns";
+    requested ?? DASHBOARD_TABS.find((t) => count(t) > 0) ?? "orders";
   const list = buckets[tab];
+  const refundPending = buckets.returns.reduce(
+    (sum, p) => sum + p.refundPending,
+    0,
+  );
+  const refundCurrency = buckets.returns.find((p) => p.currency)?.currency;
 
   return (
     <>
@@ -135,14 +138,7 @@ async function DashboardContent({
                 )}
               >
                 {DASHBOARD_TAB_LABELS[t]}
-                <span
-                  className={cn(
-                    "rounded-full px-1.5 text-xs tabular-nums",
-                    t === "review" && count(t) > 0
-                      ? "bg-amber-100 text-amber-900"
-                      : "bg-muted",
-                  )}
-                >
+                <span className="rounded-full bg-muted px-1.5 text-xs tabular-nums">
                   {count(t)}
                 </span>
               </Link>
@@ -151,8 +147,18 @@ async function DashboardContent({
         </ul>
       </nav>
 
-      {tab === "review" && unreadable.length ? (
-        <UnreadableEmails emails={unreadable} />
+      {unreadable.length ? <UnreadableEmails emails={unreadable} /> : null}
+
+      {tab === "returns" && refundPending > 0 ? (
+        <p
+          data-testid="refund-pending"
+          className="rounded-xl bg-muted px-4 py-3 text-sm"
+        >
+          <span className="font-medium">
+            {formatMoney(refundPending.toFixed(2), refundCurrency ?? "INR")}
+          </span>{" "}
+          in refunds still to come back.
+        </p>
       ) : null}
 
       {list.length ? (
@@ -161,7 +167,7 @@ async function DashboardContent({
             <PurchaseCard key={p.id} purchase={p} today={today} tab={tab} />
           ))}
         </ul>
-      ) : tab === "review" && unreadable.length ? null : (
+      ) : (
         <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
           {EMPTY[tab]}
         </p>

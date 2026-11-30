@@ -22,6 +22,8 @@ import type { AdapterAccountType } from "next-auth/adapters";
 // Relative import: drizzle-kit loads this file outside Next's path aliases.
 import {
   CATEGORIES,
+  RETURN_STAGES,
+  RETURN_TYPES,
   RETURN_WINDOW_SOURCES,
   SHIPPING_STATUSES,
 } from "../purchases/constants";
@@ -87,6 +89,8 @@ export const REMINDER_KINDS = [
   "claim_followup",
   "review_needed",
   "delivery_check",
+  "pickup_check",
+  "refund_check",
 ] as const;
 export const CLAIM_STATUSES = [
   "draft",
@@ -329,6 +333,9 @@ export const purchases = pgTable(
     deliveryDateEstimated: boolean("delivery_date_estimated")
       .notNull()
       .default(false),
+    /** Timeline dates for the order stages (null for orders before 2026-11-30). */
+    shippedOn: date("shipped_on"),
+    outForDeliveryOn: date("out_for_delivery_on"),
     currency: text("currency"),
     totalAmount: numeric("total_amount", { precision: 12, scale: 2 }),
     returnWindowDays: integer("return_window_days"),
@@ -393,9 +400,30 @@ export const purchaseItems = pgTable(
     itemStatus: text("item_status", { enum: ITEM_STATUSES })
       .notNull()
       .default("active"),
+    // Return / refund / replacement journey (lib/purchases/journey.ts).
+    returnType: text("return_type", { enum: RETURN_TYPES }),
+    returnStage: text("return_stage", { enum: RETURN_STAGES }),
+    returnRequestedOn: date("return_requested_on"),
+    pickupOn: date("pickup_on"),
+    pickedUpOn: date("picked_up_on"),
+    refundStartedOn: date("refund_started_on"),
+    refundExpectedBy: date("refund_expected_by"),
+    refundReceivedOn: date("refund_received_on"),
+    refundAmount: numeric("refund_amount", { precision: 12, scale: 2 }),
+    replacementShippedOn: date("replacement_shipped_on"),
+    /** A delivered replacement restarts this item's return window. */
+    replacementDeliveredOn: date("replacement_delivered_on"),
   },
   (t) => [
     check("purchase_items_status_check", inList("item_status", ITEM_STATUSES)),
+    check(
+      "purchase_items_return_type_check",
+      sql`return_type is null or ${inList("return_type", RETURN_TYPES)}`,
+    ),
+    check(
+      "purchase_items_return_stage_check",
+      sql`return_stage is null or ${inList("return_stage", RETURN_STAGES)}`,
+    ),
     check(
       "purchase_items_category_check",
       sql`category is null or ${inList("category", CATEGORIES)}`,

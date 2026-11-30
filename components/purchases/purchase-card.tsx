@@ -4,9 +4,11 @@ import { OrderStageChip } from "@/components/purchases/order-stage-chip";
 import { StatusBadge } from "@/components/purchases/status-badge";
 import { formatISODate, type ISODate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
-import { FEATURES } from "@/lib/features";
 import type { DashboardTab } from "@/lib/purchases/buckets";
+import { expectedDelivery } from "@/lib/purchases/order-stage";
 import type { PurchaseSummary } from "@/lib/purchases/service";
+
+const chip = "inline-flex h-6 items-center rounded-full px-2.5 text-xs";
 
 export function PurchaseCard({
   purchase: p,
@@ -18,13 +20,10 @@ export function PurchaseCard({
   tab: DashboardTab;
 }) {
   const money = formatMoney(p.totalAmount, p.currency);
-  const showReturn =
-    p.returnDeadline &&
-    (tab === "returns" || tab === "review" || tab === "history");
-  const showWarranty =
-    FEATURES.warranty &&
-    p.latestWarrantyEnd &&
-    (tab === "warranty" || tab === "history");
+  const expected = expectedDelivery(p);
+  // Past its expected date with no answer yet: probably here, please confirm.
+  const assumedDelivered =
+    tab === "delivered" && expected !== null && expected < today;
 
   return (
     <li>
@@ -35,7 +34,9 @@ export function PurchaseCard({
       >
         <div className="flex items-start justify-between gap-3">
           <span className="font-medium break-words">{p.title}</span>
-          {p.status !== "active" ? <StatusBadge status={p.status} /> : null}
+          {p.status !== "active" && tab !== "returns" ? (
+            <StatusBadge status={p.status} />
+          ) : null}
         </div>
         <span className="text-sm text-muted-foreground">
           {[p.storeName, money, `Ordered ${formatISODate(p.orderDate)}`]
@@ -44,29 +45,50 @@ export function PurchaseCard({
         </span>
         <div className="flex flex-wrap gap-2">
           {tab === "orders" ? <OrderStageChip p={p} today={today} /> : null}
-          {showReturn ? (
+          {tab === "delivered" && p.returnDeadline ? (
             <CountdownChip
               kind="return"
-              deadline={p.returnDeadline!}
+              deadline={p.returnDeadline}
               today={today}
               estimated={p.returnDeadlineEstimated}
             />
           ) : null}
-          {showWarranty ? (
-            <CountdownChip
-              kind="warranty"
-              deadline={p.latestWarrantyEnd!}
-              today={today}
-            />
-          ) : null}
-          {p.nonReturnable ? (
-            <span className="inline-flex h-6 items-center rounded-full border px-2.5 text-xs">
-              Final sale
+          {assumedDelivered ? (
+            <span
+              data-testid="assumed-delivered"
+              className={`${chip} bg-amber-100 font-medium text-amber-900`}
+            >
+              Arrived {formatISODate(expected!, "d MMM")}? Confirm
             </span>
           ) : null}
+          {tab === "returns" && p.returnStageLabel ? (
+            <span
+              data-testid="return-stage"
+              className={`${chip} bg-primary/10 font-medium text-primary`}
+            >
+              {p.returnStageLabel}
+            </span>
+          ) : null}
+          {tab === "returns" && p.refundPending > 0 ? (
+            <span data-testid="refund-line" className={`${chip} border`}>
+              Refund{" "}
+              {formatMoney(p.refundPending.toFixed(2), p.currency ?? "INR")}
+              {p.refundExpectedBy
+                ? p.refundExpectedBy < today
+                  ? " · late"
+                  : ` by ${formatISODate(p.refundExpectedBy, "d MMM")}`
+                : ""}
+            </span>
+          ) : null}
+          {p.nonReturnable && tab !== "history" ? (
+            <span className={`${chip} border`}>Final sale</span>
+          ) : null}
           {p.needsReview && tab !== "history" ? (
-            <span className="inline-flex h-6 items-center rounded-full bg-amber-100 px-2.5 text-xs font-medium text-amber-900">
-              Needs review
+            <span
+              data-testid="check-details"
+              className={`${chip} bg-amber-100 font-medium text-amber-900`}
+            >
+              Check details
             </span>
           ) : null}
         </div>

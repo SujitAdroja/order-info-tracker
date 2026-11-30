@@ -38,7 +38,33 @@ export const RETURN_WINDOW_SOURCES = [
   "email",
   "category",
   "store",
+  // Nothing known: DEFAULT_RETURN_DAYS, shown as an estimate.
+  "default",
 ] as const;
+
+/** Used when no window is known: the shortest common window in India. */
+export const DEFAULT_RETURN_DAYS = 7;
+
+/**
+ * An item's return journey after delivery (or its refund after a
+ * cancellation). Refund: requested → pickup_scheduled → picked_up →
+ * refund_started → refunded. Replacement: requested → pickup_scheduled →
+ * picked_up → replacement_shipped → replaced. A cancelled item's refund goes
+ * straight to refund_started.
+ */
+export const RETURN_TYPES = ["refund", "replacement"] as const;
+export type ReturnType = (typeof RETURN_TYPES)[number];
+
+export const RETURN_STAGES = [
+  "requested",
+  "pickup_scheduled",
+  "picked_up",
+  "refund_started",
+  "refunded",
+  "replacement_shipped",
+  "replaced",
+] as const;
+export type ReturnStage = (typeof RETURN_STAGES)[number];
 export type ReturnWindowSource = (typeof RETURN_WINDOW_SOURCES)[number];
 
 export const CURRENCIES = [

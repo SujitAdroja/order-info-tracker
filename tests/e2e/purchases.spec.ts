@@ -64,8 +64,8 @@ test("manual purchase shows the correct countdown, then moves to History when re
     page.getByText("10 days from delivery (you set this)"),
   ).toBeVisible();
 
-  // Dashboard: Returns tab card with the same chip.
-  await page.goto("/dashboard?tab=returns");
+  // Dashboard: Delivered tab card with the same chip.
+  await page.goto("/dashboard?tab=delivered");
   const card = page
     .getByTestId("purchase-card")
     .filter({ hasText: "Boat Airdopes 141" });
@@ -74,10 +74,19 @@ test("manual purchase shows the correct countdown, then moves to History when re
   );
   await expect(card).toContainText("₹1,299");
 
-  // Mark returned → leaves Returns, shows in History.
+  // Return it → under way in Returns & refunds until the refund arrives.
   await card.click();
-  await page.getByRole("button", { name: "Returned", exact: true }).click();
+  const item = page.getByTestId("item-row");
+  await item.getByRole("button", { name: "Return for refund" }).click();
+  await item.getByRole("button", { name: "Save" }).click();
   await expect(page.getByTestId("status-badge")).toHaveText("Returned");
+  await page.goto("/dashboard?tab=delivered");
+  await expect(page.getByTestId("purchase-card")).toHaveCount(0);
+  await page.goto("/dashboard?tab=returns");
+  await page.getByTestId("purchase-card").click();
+  await item.getByRole("button", { name: "Got the refund" }).click();
+  await item.getByRole("button", { name: "Save" }).click();
+  await expect(item.getByTestId("refund-status")).toContainText("received");
   await page.goto("/dashboard?tab=returns");
   await expect(page.getByTestId("purchase-card")).toHaveCount(0);
   await page.goto("/dashboard?tab=history");
@@ -122,41 +131,40 @@ test("countdown chips turn red within 3 days and estimates show ~", async ({
   );
 });
 
-test("unknown return window goes to Needs review until the user sets it", async ({
+test("unknown return window: 7-day estimate until the user sets it", async ({
   page,
 }) => {
   await signUp(page);
   await addPurchase(page, {
-    store: "Myntra",
+    store: "Corner Shoe Store",
     item: "Running shoes",
     orderDate: addDaysISO(today(), -2),
     deliveryDate: today(),
     category: "fashion",
   });
 
-  await expect(page.getByText("We don't know the return window")).toBeVisible();
-  await page.goto("/dashboard?tab=review");
-  await expect(
-    page.getByTestId("purchase-card").filter({ hasText: "Running shoes" }),
-  ).toBeVisible();
-
-  // Set it via Edit → deadline appears, review cleared.
-  await page
+  // Never "needs review": an estimate the user can correct.
+  await expect(page.getByTestId("return-deadline")).toHaveText(
+    `About ${formatISODate(addDaysISO(today(), 7))}`,
+  );
+  await expect(page.getByText("our estimate")).toBeVisible();
+  await page.goto("/dashboard?tab=delivered");
+  const card = page
     .getByTestId("purchase-card")
-    .filter({ hasText: "Running shoes" })
-    .click();
-  await page.getByRole("link", { name: "Set return window" }).click();
+    .filter({ hasText: "Running shoes" });
+  await expect(card).toBeVisible();
+
+  // Set it via Edit → exact deadline, no estimate.
+  await card.click();
+  await page.getByRole("link", { name: "Edit" }).click();
   await page.getByLabel("Return window (days)").fill("14");
   await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByTestId("return-countdown")).toHaveText(
-    "Return: 14 days left",
-  );
-  await expect(page.getByText("We don't know the return window")).toHaveCount(
-    0,
-  );
-
-  await page.goto("/dashboard?tab=review");
-  await expect(page.getByTestId("purchase-card")).toHaveCount(0);
+  await expect(
+    page.getByTestId("return-countdown").filter({ visible: true }),
+  ).toHaveText("Return: 14 days left");
+  await expect(
+    page.getByText("our estimate").filter({ visible: true }),
+  ).toHaveCount(0);
 });
 
 test("multi-item purchase: partial return keeps it active", async ({

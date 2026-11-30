@@ -11,6 +11,7 @@ import {
   type ReviewReason,
 } from "@/lib/ingest/merge";
 import type { ParsedOrder } from "@/lib/ingest/types";
+import { applyReturnStep } from "@/lib/purchases/journey";
 import type { Tx } from "@/lib/db";
 import { recomputePurchase } from "@/lib/purchases/service";
 
@@ -42,9 +43,7 @@ async function findExisting(
     isNull(purchases.deletedAt),
     storeCondition(store, storeName),
   );
-  const withItems = {
-    items: { columns: { id: true, name: true, itemStatus: true } },
-  } as const;
+  const withItems = { items: true } as const;
 
   if (order.external_order_id) {
     const byId = await tx.query.purchases.findFirst({
@@ -114,6 +113,7 @@ export async function applyOrder(
     confidence: number;
     extraReasons: ReviewReason[];
     outForDelivery?: boolean;
+    refundCompleted?: boolean;
   },
 ): Promise<ApplyResult> {
   return db.transaction(async (tx) => {
@@ -146,6 +146,7 @@ export async function applyOrder(
       emailDate: args.emailDate,
       today: args.today,
       outForDelivery: args.outForDelivery,
+      refundCompleted: args.refundCompleted,
     });
     if (plan.kind === "ignore")
       return { outcome: "ignored", reason: plan.reason };
@@ -194,13 +195,10 @@ export async function applyOrder(
       reasons = [...plan.reviewReasons, ...args.extraReasons];
     } else {
       purchaseId = existingRow!.id;
-      if (Object.keys(plan.fields).length || plan.purchaseStatus) {
+      if (Object.keys(plan.fields).length) {
         await tx
           .update(purchases)
-          .set({
-            ...plan.fields,
-            ...(plan.purchaseStatus ? { status: plan.purchaseStatus } : {}),
-          })
+          .set(plan.fields)
           .where(eq(purchases.id, purchaseId));
       }
       if (plan.addItems.length) {
@@ -208,16 +206,48 @@ export async function applyOrder(
           .insert(purchaseItems)
           .values(itemRows(purchaseId, plan.addItems));
       }
-      for (const change of plan.itemStatus) {
-        await tx
-          .update(purchaseItems)
-          .set({ itemStatus: change.status })
-          .where(
-            and(
-              eq(purchaseItems.id, change.id),
-              eq(purchaseItems.purchaseId, purchaseId),
-            ),
-          );
+      // Cancel / return / refund emails: walk each item along its journey.
+      const on = args.emailDate ?? args.today;
+      for (const change of plan.itemSteps) {
+        let item = change.id
+          ? existingRow!.items.find((i) => i.id === change.id)
+          : undefined;
+        if (!change.id) {
+          // No item names yet: one item stands for the whole order.
+          [item] = await tx
+            .insert(purchaseItems)
+            .values({
+              purchaseId,
+              name: `Order from ${existingRow!.storeName}`.slice(0, 200),
+              quantity: 1,
+              unitPrice: existingRow!.totalAmount,
+            })
+            .returning();
+        }
+        if (!item) continue;
+        let current = item;
+        let patch: Partial<typeof item> = {};
+        for (const step of change.steps) {
+          const res = applyReturnStep(current, {
+            step,
+            on,
+            amount: plan.refundAmount ?? null,
+          });
+          if (!res.ok) continue; // e.g. a late email for a step already passed
+          patch = { ...patch, ...res.fields };
+          current = { ...current, ...res.fields };
+        }
+        if (Object.keys(patch).length) {
+          await tx
+            .update(purchaseItems)
+            .set(patch)
+            .where(
+              and(
+                eq(purchaseItems.id, item.id),
+                eq(purchaseItems.purchaseId, purchaseId),
+              ),
+            );
+        }
       }
       // EC-PUSH-06: recomputePurchase below regenerates reminders for the new status.
     }

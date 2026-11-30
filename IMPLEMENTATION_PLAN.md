@@ -622,6 +622,19 @@ Details per phase are in `PROGRESS.md`. Live at https://order-info-tracker.verce
 - [x] "Did your order arrive?" reminder (day after expected delivery, or 7 days after ordering)
 **Accept:** an order moves through all stages from emails and by hand, and leaves Orders once delivered. ✅
 
+### Phase 5c — Order journey, step 1 ✅ (added 2026-11-30)
+Goal: track every order from ordered → delivered → returned → refund received.
+- [x] Per-item journey: refund (requested → pickup scheduled → picked up → refund started → refund received) or replacement (… → replacement shipped → replacement delivered, item back in use, window restarts)
+- [x] One-tap buttons per item, forward only (steps can be skipped), with Undo; dates and refund amount asked where needed
+- [x] Cancelled order tracks its refund; "Nothing was paid" closes it
+- [x] Refund expected 7 days after it starts; late refunds flagged
+- [x] Tabs: On the way · Delivered · Returns & refunds · History (Needs review removed)
+- [x] Unknown return window → 7-day estimate, labelled "our estimate"
+- [x] Reminders: return closes in 3/1/0 days; "Did it arrive?", "Picked up?", "Refund received?" with notification action buttons
+- [ ] Step 2: read return / pickup / refund emails (needs real sample emails)
+- [ ] Step 3: late-refund follow-ups, monthly summary
+**Accept:** `tests/unit/journey.test.ts` and `tests/e2e/journey.spec.ts` pass. ✅
+
 ### Phase 6 — Claims, export, delete, polish (days 21–25) ✅ (claims dropped)
 - [ ] ~~Claim draft (LLM) + status timeline + follow-up reminder~~ — **out of scope** (decided 2026-11-25)
 - [x] Export (JSON/CSV) + delete account (full cascade incl. storage) — no file storage exists yet (Phase 4 on hold); forwarding addresses kept as unlinked tombstones so they're never reused

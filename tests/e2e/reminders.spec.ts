@@ -180,7 +180,7 @@ test("PWA basics: manifest, icons, service worker headers", async ({
   expect((await request.get("/api/purchases")).status()).toBe(401);
 });
 
-test("reminders: scheduled on save, emailed when no device has push, then stop after Returned", async ({
+test("reminders: scheduled on save, emailed when no device has push, then stop once a return starts", async ({
   page,
   request,
 }) => {
@@ -207,11 +207,19 @@ test("reminders: scheduled on save, emailed when no device has push, then stop a
   expect(mails[0].text).toContain("Boat Airdopes 141 · Amazon.in · ₹1,299");
   expect(mails[0].text).toContain(`/purchases/${id}`);
 
-  // EC-PUSH-06: Returned → the unsent T-0 is removed; the sent T-1 stays as history.
+  // EC-PUSH-06: return started → the unsent T-0 is removed; the sent T-1 stays as history.
   await page.goto(`/purchases/${id}`);
-  await page.getByRole("button", { name: "Returned" }).click();
+  const item = page.getByTestId("item-row");
+  await item.getByRole("button", { name: "Return for refund" }).click();
+  await item.getByRole("button", { name: "Save" }).click();
   await expect(page.getByTestId("status-badge")).toHaveText("Returned");
-  expect((await remindersOf(id)).map((r) => r.offset_label)).toEqual(["T-1"]);
+  await expect
+    .poll(async () =>
+      (await remindersOf(id))
+        .filter((r) => r.kind === "return")
+        .map((r) => r.offset_label),
+    )
+    .toEqual(["T-1"]);
 
   // Cron endpoint needs the secret (EC-SEC-06).
   expect((await request.get("/api/cron/reminders")).status()).toBe(401);
@@ -283,14 +291,11 @@ test("settings: reminder hour change reschedules (EC-DATE-08); notification and 
   context,
 }) => {
   await signUpInZone(page);
-  const id = await addPurchase(page, "Blender", 1, 30); // T-7 etc. in the future
+  const id = await addPurchase(page, "Blender", 1, 30); // T-3 etc. in the future
   const before = await remindersOf(id);
-  expect(before.map((r) => r.offset_label)).toEqual([
-    "T-7",
-    "T-3",
-    "T-1",
-    "T-0",
-  ]);
+  expect(
+    before.filter((r) => r.kind === "return").map((r) => r.offset_label),
+  ).toEqual(["T-3", "T-1", "T-0"]);
 
   // Headless Chromium may report notifications as blocked even when granted;
   // either way the card must explain the state (EC-PUSH-02: never re-prompt).
@@ -318,7 +323,7 @@ test("settings: reminder hour change reschedules (EC-DATE-08); notification and 
   try {
     const [row] = await sql<{ local: string }[]>`
       select to_char(send_at at time zone ${TZ}, 'HH24:MI') as local from reminders
-      where purchase_id = ${id} and offset_label = 'T-7'`;
+      where purchase_id = ${id} and offset_label = 'T-3'`;
     expect(row.local).toBe("18:00");
   } finally {
     await sql.end();

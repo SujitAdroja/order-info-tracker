@@ -130,7 +130,7 @@ test("Resend: signed webhook → content fetched → review draft", async ({
   });
 
   await expect(async () => {
-    await page.goto("/dashboard?tab=review");
+    await page.goto("/dashboard");
     await expect(
       page.getByTestId("purchase-card").filter({ hasText: "Amazon.in" }),
     ).toBeVisible();
@@ -158,7 +158,7 @@ test("dev paste tool feeds the same pipeline", async ({ page }) => {
   await expect(page.getByTestId("paste-result")).toContainText("Received");
 
   await expect(async () => {
-    await page.goto("/dashboard?tab=review");
+    await page.goto("/dashboard");
     await expect(page.getByTestId("purchase-card")).toHaveCount(1);
   }).toPass({ timeout: 30_000, intervals: [500, 1000, 2000] });
   await page.getByTestId("purchase-card").click();

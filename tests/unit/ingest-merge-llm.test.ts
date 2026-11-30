@@ -150,7 +150,7 @@ describe("planMerge (Section 6.4)", () => {
       kind: "update",
       fields: { currency: "INR", totalAmount: "2000.00" },
       addItems: [],
-      itemStatus: [],
+      itemSteps: [],
     });
   });
 
@@ -207,9 +207,9 @@ describe("planMerge (Section 6.4)", () => {
       order({ email_type: "cancelled", items: [] }),
       ctx,
     );
-    expect(plan.kind === "update" && plan.itemStatus).toEqual([
-      { id: "i1", status: "cancelled" },
-      { id: "i2", status: "cancelled" },
+    expect(plan.kind === "update" && plan.itemSteps).toEqual([
+      { id: "i1", steps: ["cancel_order"] },
+      { id: "i2", steps: ["cancel_order"] },
     ]);
   });
 
@@ -222,12 +222,12 @@ describe("planMerge (Section 6.4)", () => {
       }),
       ctx,
     );
-    expect(plan.kind === "update" && plan.itemStatus).toEqual([
-      { id: "i2", status: "cancelled" },
+    expect(plan.kind === "update" && plan.itemSteps).toEqual([
+      { id: "i2", steps: ["cancel_order"] },
     ]);
   });
 
-  it("refund / return marks items returned", () => {
+  it("a refund email starts the return and the refund for the item", () => {
     const plan = planMerge(
       existing(),
       order({
@@ -236,18 +236,64 @@ describe("planMerge (Section 6.4)", () => {
       }),
       ctx,
     );
-    expect(plan.kind === "update" && plan.itemStatus).toEqual([
-      { id: "i1", status: "returned" },
+    expect(plan.kind === "update" && plan.itemSteps).toEqual([
+      { id: "i1", steps: ["start_refund", "refund_started"] },
     ]);
   });
 
-  it("cancellation of an item-less purchase sets the purchase status", () => {
+  it("'refund credited' finishes a return already under way", () => {
+    const plan = planMerge(
+      existing({
+        items: [
+          {
+            id: "i1",
+            name: "boAt Airdopes 141",
+            itemStatus: "returned",
+            returnType: "refund",
+            returnStage: "picked_up",
+          },
+        ],
+      }),
+      order({ email_type: "refund", items: [] }),
+      { ...ctx, refundCompleted: true },
+    );
+    expect(plan.kind === "update" && plan.itemSteps).toEqual([
+      { id: "i1", steps: ["refund_received"] },
+    ]);
+  });
+
+  it("a return email starts a return", () => {
+    const plan = planMerge(
+      existing(),
+      order({ email_type: "return_initiated", items: [] }),
+      ctx,
+    );
+    expect(plan.kind === "update" && plan.itemSteps).toEqual([
+      { id: "i1", steps: ["start_refund"] },
+      { id: "i2", steps: ["start_refund"] },
+    ]);
+  });
+
+  it("cancelling an item-less purchase adds an item to track the refund", () => {
     const plan = planMerge(
       existing({ items: [] }),
       order({ email_type: "cancelled", items: [] }),
       ctx,
     );
-    expect(plan).toMatchObject({ kind: "update", purchaseStatus: "cancelled" });
+    expect(plan).toMatchObject({
+      kind: "update",
+      itemSteps: [{ id: null, steps: ["cancel_order"] }],
+    });
+  });
+
+  it("shipping emails record the stage date for the timeline", () => {
+    const plan = planMerge(existing(), order({ email_type: "shipped" }), {
+      ...ctx,
+      emailDate: "2026-03-02",
+    });
+    expect(plan).toMatchObject({
+      fields: { shippingStatus: "shipped", shippedOn: "2026-03-02" },
+    });
   });
 
   it("adds items to a purchase that had none", () => {

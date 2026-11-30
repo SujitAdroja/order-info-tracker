@@ -1,70 +1,55 @@
 import type { ISODate } from "@/lib/dates";
-import { FEATURES } from "@/lib/features";
 import {
   expectedDelivery,
-  isInTransit,
+  isOnTheWay,
   type StageInput,
 } from "@/lib/purchases/order-stage";
 import type { PurchaseStatus } from "@/lib/purchases/status";
 
-const ALL_TABS = [
+/**
+ * Dashboard tabs follow the order's journey: on the way → delivered (return
+ * window open) → returns & refunds under way → history. A purchase can be in
+ * two at once (e.g. one item returned, the other still returnable).
+ */
+export const DASHBOARD_TABS = [
   "orders",
+  "delivered",
   "returns",
-  "warranty",
-  "review",
   "history",
 ] as const;
-export type DashboardTab = (typeof ALL_TABS)[number];
-/** Tabs shown on the dashboard (warranty is behind FEATURES.warranty). */
-export const DASHBOARD_TABS: readonly DashboardTab[] = ALL_TABS.filter(
-  (t) => t !== "warranty" || FEATURES.warranty,
-);
+export type DashboardTab = (typeof DASHBOARD_TABS)[number];
 
 export const DASHBOARD_TAB_LABELS: Record<DashboardTab, string> = {
-  orders: "Orders",
-  returns: "Returns closing soon",
-  warranty: "Under warranty",
-  review: "Needs review",
+  orders: "On the way",
+  delivered: "Delivered",
+  returns: "Returns & refunds",
   history: "History",
 };
 
 export type BucketablePurchase = StageInput & {
   status: PurchaseStatus;
   orderDate: ISODate;
-  needsReview: boolean;
   returnDeadline: ISODate | null;
-  latestWarrantyEnd: ISODate | null;
+  returnsInProgress: number;
+  refundExpectedBy?: ISODate | null;
 };
 
 /**
- * Which dashboard tabs a purchase appears in. Uses `today` rather than the
- * persisted `expired` flag, so the dashboard is right even before the daily
- * cleanup job runs. A purchase can be in both Returns and Warranty.
+ * Which tabs a purchase appears in. Uses `today` rather than the persisted
+ * `expired` flag, so the dashboard is right before the daily job runs.
  */
-export function tabsFor(
-  p: BucketablePurchase,
-  today: ISODate,
-  { warranty = FEATURES.warranty }: { warranty?: boolean } = {},
-): DashboardTab[] {
+export function tabsFor(p: BucketablePurchase, today: ISODate): DashboardTab[] {
   const tabs: DashboardTab[] = [];
-  const open = p.status === "active" || p.status === "expired";
-
-  // Ordered but not delivered yet, from any store.
-  if (isInTransit(p)) tabs.push("orders");
-  if (p.needsReview && p.status !== "returned" && p.status !== "cancelled") {
-    tabs.push("review");
-  }
-  if (open && p.returnDeadline && p.returnDeadline >= today) {
-    tabs.push("returns");
-  }
-  if (
-    warranty &&
-    (open || p.status === "kept") &&
-    p.latestWarrantyEnd &&
-    p.latestWarrantyEnd >= today
+  if (isOnTheWay(p, today)) {
+    tabs.push("orders");
+  } else if (
+    (p.status === "active" || p.status === "expired") &&
+    p.returnDeadline &&
+    p.returnDeadline >= today
   ) {
-    tabs.push("warranty");
+    tabs.push("delivered");
   }
+  if (p.returnsInProgress > 0) tabs.push("returns");
   if (tabs.length === 0) tabs.push("history");
   return tabs;
 }
@@ -72,17 +57,15 @@ export function tabsFor(
 export function bucketPurchases<T extends BucketablePurchase>(
   purchases: T[],
   today: ISODate,
-  opts: { warranty?: boolean } = {},
 ): Record<DashboardTab, T[]> {
   const buckets: Record<DashboardTab, T[]> = {
     orders: [],
+    delivered: [],
     returns: [],
-    warranty: [],
-    review: [],
     history: [],
   };
   for (const p of purchases) {
-    for (const tab of tabsFor(p, today, opts)) buckets[tab].push(p);
+    for (const tab of tabsFor(p, today)) buckets[tab].push(p);
   }
   // Soonest expected arrival first; unknown dates after, newest order first.
   buckets.orders.sort((a, b) => {
@@ -93,11 +76,18 @@ export function bucketPurchases<T extends BucketablePurchase>(
     if (!ea && eb) return 1;
     return b.orderDate.localeCompare(a.orderDate);
   });
-  buckets.returns.sort((a, b) =>
+  // Return window closing soonest first.
+  buckets.delivered.sort((a, b) =>
     a.returnDeadline!.localeCompare(b.returnDeadline!),
   );
-  buckets.warranty.sort((a, b) =>
-    a.latestWarrantyEnd!.localeCompare(b.latestWarrantyEnd!),
-  );
+  // Refunds expected soonest first; the rest by newest order.
+  buckets.returns.sort((a, b) => {
+    const ra = a.refundExpectedBy ?? null;
+    const rb = b.refundExpectedBy ?? null;
+    if (ra && rb && ra !== rb) return ra.localeCompare(rb);
+    if (ra && !rb) return -1;
+    if (!ra && rb) return 1;
+    return b.orderDate.localeCompare(a.orderDate);
+  });
   return buckets;
 }

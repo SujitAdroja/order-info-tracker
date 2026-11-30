@@ -52,9 +52,9 @@ test("manual order: shows under Orders until marked delivered", async ({
     "ordered",
   );
 
-  // Dashboard opens on Orders (first tab with something in it).
+  // Dashboard opens on "On the way" (first tab with something in it).
   await page.goto("/dashboard");
-  await expect(page.getByRole("link", { name: /^Orders/ })).toHaveAttribute(
+  await expect(page.getByRole("link", { name: /^On the way/ })).toHaveAttribute(
     "aria-current",
     "page",
   );
@@ -153,46 +153,58 @@ test("status emails update the same order, even without an order number", async 
     .textContent())!.trim();
 
   // A complete read: order number, date, item (fashion → Flipkart's 10 days).
+  // The fixtures' delivery dates have passed, so these orders may sit in any
+  // tab: check stages on the purchase page and count across all tabs.
   await post(request, flipkartPlaced(to, `OD${Date.now()}01`));
-  const flipkart = page
-    .getByTestId("purchase-card")
-    .filter({ hasText: "PUMA Men Royalcat Comfort Slides" });
+  let flipkart = "";
   await expect(async () => {
-    await page.goto("/dashboard?tab=orders");
-    await expect(flipkart).toHaveCount(1);
+    const urls = await purchaseUrls(page, "PUMA Men Royalcat Comfort Slides");
+    expect(urls).toHaveLength(1);
+    flipkart = urls[0];
   }).toPass({ timeout: 30_000, intervals: [500, 1000, 2000] });
-  // Nothing to review: no API key needed for a complete read.
-  await page.goto("/dashboard?tab=review");
-  await expect(page.getByTestId("purchase-card")).toHaveCount(0);
 
   // Shipped, no order number: matched by store + item name, not a new order.
   await post(request, flipkartShippedNoId(to));
   await expect(async () => {
-    await page.goto("/dashboard?tab=orders");
-    await expect(flipkart.getByTestId("order-stage")).toHaveAttribute(
-      "data-stage",
-      "shipped",
-    );
+    await page.goto(flipkart);
+    expect(await stageOf(page)).toBe("shipped");
   }).toPass({ timeout: 30_000, intervals: [500, 1000, 2000] });
-  await expect(page.getByTestId("purchase-card")).toHaveCount(1);
+  expect(await purchaseUrls(page)).toHaveLength(1);
 
   // Amazon: the shipped email's order number is wrapped in a direction mark.
   const amazonId = `405-${String(Date.now()).slice(-7)}-1234567`;
   await post(request, orderConfirmation(to, amazonId));
+  let amazon = "";
   await expect(async () => {
-    await page.goto("/dashboard?tab=orders");
-    await expect(page.getByTestId("purchase-card")).toHaveCount(2);
+    const urls = await purchaseUrls(page, "Amazon.in");
+    expect(urls).toHaveLength(1);
+    amazon = urls[0];
   }).toPass({ timeout: 30_000, intervals: [500, 1000, 2000] });
   await post(request, amazonShippedReal(to, amazonId));
-  const amazon = page
-    .getByTestId("purchase-card")
-    .filter({ hasText: "Amazon.in" });
   await expect(async () => {
-    await page.goto("/dashboard?tab=orders");
-    await expect(amazon.getByTestId("order-stage")).toHaveAttribute(
-      "data-stage",
-      "shipped",
-    );
+    await page.goto(amazon);
+    expect(await stageOf(page)).toBe("shipped");
   }).toPass({ timeout: 30_000, intervals: [500, 1000, 2000] });
-  await expect(page.getByTestId("purchase-card")).toHaveCount(2);
+  expect(await purchaseUrls(page)).toHaveLength(2);
 });
+
+/** Links of the user's purchases across every dashboard tab (deduplicated). */
+async function purchaseUrls(page: Page, hasText?: string): Promise<string[]> {
+  const urls = new Set<string>();
+  for (const tab of ["orders", "delivered", "returns", "history"]) {
+    await page.goto(`/dashboard?tab=${tab}`);
+    // The list streams in after the page shell: wait for the selected tab.
+    await expect(
+      page
+        .locator(`a[href="/dashboard?tab=${tab}"][aria-current="page"]`)
+        .filter({ visible: true }),
+    ).toBeVisible();
+    let cards = page.getByTestId("purchase-card").filter({ visible: true });
+    if (hasText) cards = cards.filter({ hasText });
+    for (const href of await cards.evaluateAll((els) =>
+      els.map((e) => e.getAttribute("href")),
+    ))
+      if (href) urls.add(href);
+  }
+  return [...urls];
+}

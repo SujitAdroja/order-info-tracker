@@ -77,14 +77,16 @@ describe("return window priority (Section 8)", () => {
     expect(r.needsReview).toBe(false);
   });
 
-  it("5. EC-DATE-04 unknown window → no deadline, needs review", () => {
+  it("5. unknown window → 7-day estimate, never review", () => {
     const r = computeDeadlines(
       input({ store: { defaultReturnDays: null, returnFrom: "delivery" } }),
     );
-    expect(r.returnDeadline).toBeNull();
-    expect(r.needsReview).toBe(true);
-    expect(r.reviewReasons).toEqual(["unknown_return_window"]);
-    expect(r.shouldExpire).toBe(false);
+    expect(r.returnWindowDays).toBe(7);
+    expect(r.returnWindowSource).toBe("default");
+    expect(r.returnDeadline).toBe("2026-03-11"); // delivered 4 Mar + 7
+    expect(r.returnDeadlineEstimated).toBe(true);
+    expect(r.needsReview).toBe(false);
+    expect(r.reviewReasons).toEqual([]);
   });
 });
 
@@ -120,16 +122,27 @@ describe("base date", () => {
     expect(after.returnDeadlineEstimated).toBe(false);
   });
 
-  it("unknown store uses the earlier (order) date, estimated", () => {
+  it("unknown store counts from delivery, like most stores", () => {
     const r = computeDeadlines(
       input({
         store: null,
         explicitReturnWindow: { days: 10, source: "user" },
       }),
     );
-    expect(r.returnBaseDate).toBe("2026-03-01");
-    expect(r.returnDeadline).toBe("2026-03-11");
-    expect(r.returnDeadlineEstimated).toBe(true);
+    expect(r.returnBase).toBe("delivery");
+    expect(r.returnBaseDate).toBe("2026-03-04");
+    expect(r.returnDeadline).toBe("2026-03-14");
+    expect(r.returnDeadlineEstimated).toBe(false);
+  });
+
+  it("a delivered replacement restarts that item's window", () => {
+    const r = computeDeadlines(
+      input({
+        items: [item({ replacementDeliveredOn: "2026-03-20" })],
+      }),
+    );
+    expect(r.returnDeadline).toBe("2026-03-30"); // 20 Mar + 10-day store window
+    expect(r.returnDeadlineEstimated).toBe(false);
   });
 
   it("unknown store bought in person (delivered same day) is exact", () => {
@@ -237,7 +250,7 @@ describe("multiple items (EC-ING-04, EC-DATE-11)", () => {
     expect(r.latestWarrantyEnd).toBeNull();
   });
 
-  it("unknown window on one item flags review even if another is known", () => {
+  it("an item with no known window gets the 7-day estimate", () => {
     const r = computeDeadlines(
       input({
         store: { defaultReturnDays: null, returnFrom: "delivery" },
@@ -245,8 +258,11 @@ describe("multiple items (EC-ING-04, EC-DATE-11)", () => {
         items: [item({ category: "electronics" }), item({ category: "home" })],
       }),
     );
-    expect(r.returnDeadline).toBe("2026-03-11");
-    expect(r.needsReview).toBe(true);
+    expect(r.items.map((i) => i.returnWindowSource)).toEqual([
+      "category",
+      "default",
+    ]);
+    expect(r.needsReview).toBe(false);
   });
 
   it("a purchase with no items still gets a return deadline", () => {

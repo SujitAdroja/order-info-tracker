@@ -24,6 +24,13 @@ import {
   type ModelCall,
 } from "@/lib/ingest/llm";
 import { LOW_CONFIDENCE, type ReviewReason } from "@/lib/ingest/merge";
+
+/** "Refund credited / completed / received" — the money arrived, not just started. */
+function isRefundCompleted(subject: string, body: string): boolean {
+  const re =
+    /\brefund\b[^.\n]{0,60}\b(credited|completed|received|successful(?:ly)?)\b|\b(credited|deposited)\b[^.\n]{0,40}\b(account|card|wallet|upi)\b/i;
+  return re.test(subject) || re.test(body.slice(0, 3000));
+}
 import { checkOrderDateBounds } from "@/lib/purchases/input";
 import { pdfToText } from "@/lib/ingest/pdf";
 import { isAutoForwarded } from "@/lib/ingest/postmark";
@@ -176,7 +183,7 @@ async function notifyLlmCapOnce(userId: string) {
   await notifyUser(userId, {
     title: "Automatic reading paused for today",
     body: "You forwarded a lot of emails today. New ones are saved as drafts for you to check; automatic reading resumes tomorrow.",
-    url: "/dashboard?tab=review",
+    url: "/dashboard",
     tag: "llm-cap",
   });
 }
@@ -473,6 +480,9 @@ export async function processInboundEmail(
         outForDelivery:
           order.email_type === "shipped" &&
           isOutForDelivery(original.subject, body),
+        refundCompleted:
+          order.email_type === "refund" &&
+          isRefundCompleted(original.subject, body),
       });
       if (result.outcome === "ignored") {
         lastIgnoreReason = result.reason;

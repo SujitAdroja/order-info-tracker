@@ -13,16 +13,31 @@ export type ReminderContext = {
   currency: string | null;
   returnDeadline: ISODate | null;
   warrantyEnd: ISODate | null;
+  /** Item-level checks (pickup, refund). */
+  itemId?: string | null;
+  refundAmount?: string | null;
 };
+
+/** Lock-screen buttons, handled by public/sw.js → /api/notifications/action. */
+export type NotificationAction =
+  | "start_return"
+  | "kept"
+  | "arrived"
+  | "not_delivered"
+  | "picked_up"
+  | "not_picked_up"
+  | "refund_received"
+  | "refund_not_yet";
 
 export type NotificationMessage = {
   title: string;
   body: string;
   url: string;
   tag: string;
-  /** Lock-screen buttons (where supported): only for return reminders. */
-  actions: { action: "returned" | "kept"; title: string }[];
+  /** Lock-screen buttons (where supported). */
+  actions: { action: NotificationAction; title: string }[];
   purchaseId: string | null;
+  itemId?: string | null;
 };
 
 function inDays(days: number, what: string): string {
@@ -60,7 +75,7 @@ export function reminderMessage(
         title: inDays(days, "Return window closes"),
         tag: `return-${ctx.purchaseId}`,
         actions: [
-          { action: "returned", title: "Returned" },
+          { action: "start_return", title: "Start return" },
           { action: "kept", title: "Keeping it" },
         ],
       };
@@ -88,11 +103,41 @@ export function reminderMessage(
       return {
         ...base,
         title: "Did your order arrive?",
-        body: body
-          ? `${body} — mark it delivered so we count the return window from the right day`
-          : "Mark it delivered so we count the return window from the right day",
+        body: body || "Tell us so the return window counts from the right day",
         tag: `delivery-${ctx.purchaseId}`,
+        actions: [
+          { action: "arrived", title: "Arrived" },
+          { action: "not_delivered", title: "Not yet" },
+        ],
       };
+    case "pickup_check":
+      return {
+        ...base,
+        title: "Was your return picked up?",
+        body: [ctx.itemName, ctx.storeName].filter(Boolean).join(" · "),
+        tag: `pickup-${ctx.itemId ?? ctx.purchaseId}`,
+        itemId: ctx.itemId ?? null,
+        actions: [
+          { action: "picked_up", title: "Picked up" },
+          { action: "not_picked_up", title: "Not yet" },
+        ],
+      };
+    case "refund_check": {
+      const amount = formatMoney(ctx.refundAmount ?? null, ctx.currency);
+      return {
+        ...base,
+        title: amount
+          ? `Did you get your ${amount} refund?`
+          : "Did you get your refund?",
+        body: [ctx.itemName, ctx.storeName].filter(Boolean).join(" · "),
+        tag: `refund-${ctx.itemId ?? ctx.purchaseId}`,
+        itemId: ctx.itemId ?? null,
+        actions: [
+          { action: "refund_received", title: "Got it" },
+          { action: "refund_not_yet", title: "Not yet" },
+        ],
+      };
+    }
     case "claim_followup":
       return {
         ...base,
@@ -118,7 +163,9 @@ export function digestMessage(
       .replace(/^Return window closes/, "return closes")
       .replace(/^Warranty ends/, "warranty ends")
       .replace(/^Please check this purchase$/, "needs a check")
-      .replace(/^Did your order arrive\?$/, "arrived?");
+      .replace(/^Did your order arrive\?$/, "arrived?")
+      .replace(/^Was your return picked up\?$/, "picked up?")
+      .replace(/^Did you get your (.*)refund\?$/, "$1refund received?");
     return `${what}: ${when}`;
   });
   const more = messages.length > 3 ? ` +${messages.length - 3} more` : "";

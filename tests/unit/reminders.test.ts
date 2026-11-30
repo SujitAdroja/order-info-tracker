@@ -43,9 +43,8 @@ const summary = (rs: ReturnType<typeof planReminders>) =>
   rs.map((r) => `${r.kind}:${r.offsetLabel}@${r.sendAt.toISOString()}`);
 
 describe("planReminders — return window (Section 9)", () => {
-  it("schedules T-7/T-3/T-1/T-0 at the user's hour in their timezone", () => {
+  it("schedules T-3/T-1/T-0 at the user's hour in their timezone", () => {
     expect(summary(planReminders(input()))).toEqual([
-      `return:T-7@${ist("2026-12-03")}`,
       `return:T-3@${ist("2026-12-07")}`,
       `return:T-1@${ist("2026-12-09")}`,
       `return:T-0@${ist("2026-12-10")}`,
@@ -110,7 +109,6 @@ describe("planReminders — return window (Section 9)", () => {
       }),
     );
     expect(summary(rs)).toEqual([
-      "return:T-7@2026-10-27T14:00:00.000Z",
       "return:T-3@2026-10-31T14:00:00.000Z",
       "return:T-1@2026-11-02T15:00:00.000Z",
       "return:T-0@2026-11-03T15:00:00.000Z",
@@ -201,7 +199,7 @@ describe("planReminders — warranty (hidden feature; rules kept)", () => {
 });
 
 describe("planReminders — did your order arrive?", () => {
-  it("the day after the expected delivery", () => {
+  it("on the expected delivery day", () => {
     const rs = planReminders(
       input({
         returnDeadline: null,
@@ -211,11 +209,11 @@ describe("planReminders — did your order arrive?", () => {
       }),
     );
     expect(summary(rs)).toEqual([
-      `delivery_check:D:2026-11-29@${ist("2026-11-29")}`,
+      `delivery_check:D:2026-11-28@${ist("2026-11-28")}`,
     ]);
   });
 
-  it("a week after ordering when no date is known; none once delivered", () => {
+  it("5 days after ordering when no date is known; none once delivered", () => {
     const rs = planReminders(
       input({
         returnDeadline: null,
@@ -224,7 +222,7 @@ describe("planReminders — did your order arrive?", () => {
       }),
     );
     expect(summary(rs)).toEqual([
-      `delivery_check:D:2026-12-01@${ist("2026-12-01")}`,
+      `delivery_check:D:2026-11-29@${ist("2026-11-29")}`,
     ]);
     expect(planReminders(input({ returnDeadline: null }))).toEqual([]);
     expect(
@@ -238,8 +236,8 @@ describe("planReminders — did your order arrive?", () => {
     ).toEqual([]);
   });
 
-  it("overdue: asks at the next run, not again for an old date", () => {
-    const now = new Date(ist("2026-11-25", "15:00"));
+  it("overdue: asks at the next run (the date label stops repeats)", () => {
+    const now = new Date(ist("2026-11-27", "15:00"));
     const rs = planReminders(
       input({
         returnDeadline: null,
@@ -248,62 +246,73 @@ describe("planReminders — did your order arrive?", () => {
         now,
       }),
     );
-    // Check date (Nov 25) is today and its hour passed → now.
     expect(summary(rs)).toEqual([
-      `delivery_check:D:2026-11-25@${now.toISOString()}`,
+      `delivery_check:D:2026-11-24@${now.toISOString()}`,
     ]);
-    // Two days later the check date is in the past → nothing new is planned.
+  });
+});
+
+describe("planReminders — returns under way", () => {
+  const item = (over: Partial<PlanInput["items"][number]>) => ({
+    id: "i1",
+    itemStatus: "returned",
+    warrantyEnd: null,
+    extendedWarrantyEnd: null,
+    ...over,
+  });
+
+  it("asks 'picked up?' on the pickup day", () => {
+    const rs = planReminders(
+      input({
+        status: "returned",
+        returnDeadline: null,
+        items: [
+          item({ returnStage: "pickup_scheduled", pickupOn: "2026-11-27" }),
+        ],
+      }),
+    );
+    expect(summary(rs)).toEqual([
+      `pickup_check:P:2026-11-27@${ist("2026-11-27")}`,
+    ]);
+    expect(rs[0].itemId).toBe("i1");
+  });
+
+  it("asks 'got your refund?' the day after it was expected", () => {
+    const rs = planReminders(
+      input({
+        status: "returned",
+        returnDeadline: null,
+        items: [
+          item({
+            returnStage: "refund_started",
+            refundExpectedBy: "2026-12-02",
+          }),
+        ],
+      }),
+    );
+    expect(summary(rs)).toEqual([
+      `refund_check:F:2026-12-02@${ist("2026-12-03")}`,
+    ]);
+  });
+
+  it("nothing once the refund arrived", () => {
     expect(
       planReminders(
         input({
+          status: "returned",
           returnDeadline: null,
-          deliveryDate: "2026-11-24",
-          deliveryDateEstimated: true,
-          now: new Date(ist("2026-11-27", "15:00")),
+          items: [
+            item({ returnStage: "refunded", refundExpectedBy: "2026-12-02" }),
+          ],
         }),
       ),
     ).toEqual([]);
   });
-});
 
-describe("planReminders — needs review", () => {
-  it("1 hour after creation, then after 2 days", () => {
-    const created = new Date(ist("2026-11-25", "11:00"));
-    const rs = planReminders(
-      input({
-        needsReview: true,
-        returnDeadline: null,
-        createdAt: created,
-        now: created,
-      }),
-    );
-    expect(summary(rs)).toEqual([
-      `review_needed:R+1h@${ist("2026-11-25", "12:00")}`,
-      `review_needed:R+2d@${ist("2026-11-27", "11:00")}`,
-    ]);
-  });
-
-  it("at night, waits for 08:00; long-overdue ones are dropped", () => {
-    const created = new Date(ist("2026-11-25", "21:30"));
-    const rs = planReminders(
-      input({
-        needsReview: true,
-        returnDeadline: null,
-        createdAt: created,
-        now: created,
-      }),
-    );
-    expect(rs[0].sendAt.toISOString()).toBe(ist("2026-11-26", "08:00"));
-
-    const later = planReminders(
-      input({
-        needsReview: true,
-        returnDeadline: null,
-        createdAt: created,
-        now: new Date(ist("2026-11-27", "12:00")),
-      }),
-    );
-    expect(later.map((r) => r.offsetLabel)).toEqual(["R+2d"]);
+  it("no more 'please check this purchase' reminders", () => {
+    expect(
+      planReminders(input({ needsReview: true, returnDeadline: null })),
+    ).toEqual([]);
   });
 });
 
@@ -314,7 +323,7 @@ describe("quiet hours and reminder hour", () => {
     expect(clampReminderHour(10)).toBe(10);
     expect(clampReminderHour(Number.NaN)).toBe(10);
     expect(summary(planReminders(input({ reminderHour: 3 })))[0]).toBe(
-      `return:T-7@${ist("2026-12-03", "08:00")}`,
+      `return:T-3@${ist("2026-12-07", "08:00")}`,
     );
   });
 
@@ -356,7 +365,10 @@ describe("notification content", () => {
     expect(m.title).toBe("Return window closes in 3 days");
     expect(m.body).toBe("Boat Airdopes 141 · Amazon.in · ₹1,299");
     expect(m.url).toBe("/purchases/p1");
-    expect(m.actions.map((a) => a.title)).toEqual(["Returned", "Keeping it"]);
+    expect(m.actions.map((a) => a.title)).toEqual([
+      "Start return",
+      "Keeping it",
+    ]);
   });
 
   it("says today / tomorrow, and warranty has no action buttons", () => {

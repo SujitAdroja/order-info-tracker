@@ -141,10 +141,16 @@ export async function sendDueReminders(
           if (valid) lastMoment = endOfDayInTimeZone(warrantyEnd!, u.timezone);
           break;
         case "review_needed":
-          valid = p.needsReview && p.status !== "cancelled";
+          valid = false; // no longer sent (estimates replace review)
           break;
         case "delivery_check":
           valid = isInTransit(p); // EC-PUSH-06: delivered/cancelled → drop
+          break;
+        case "pickup_check":
+          valid = item?.returnStage === "pickup_scheduled";
+          break;
+        case "refund_check":
+          valid = item?.returnStage === "refund_started";
           break;
         default:
           valid = false; // claim_followup: built with Phase 6 claims (Section 9)
@@ -178,6 +184,13 @@ export async function sendDueReminders(
         currency: p.currency,
         returnDeadline: p.returnDeadline,
         warrantyEnd,
+        itemId: item?.id ?? null,
+        refundAmount: item
+          ? (item.refundAmount ??
+            (item.unitPrice
+              ? (Number(item.unitPrice) * item.quantity).toFixed(2)
+              : null))
+          : null,
       };
       const entry = byUser.get(u.id) ?? { ids: [], messages: [] };
       entry.ids.push(r.id);

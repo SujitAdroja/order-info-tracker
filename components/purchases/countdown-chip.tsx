@@ -6,7 +6,7 @@ const TONE: Record<CountdownTone, string> = {
   danger: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200",
   warning: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
   neutral: "bg-muted text-foreground",
-  closed: "bg-muted text-muted-foreground",
+  closed: "bg-muted text-foreground/80",
 };
 
 export function CountdownChip({

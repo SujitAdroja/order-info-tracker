@@ -70,7 +70,7 @@ export function PasteEmailForm() {
           {pending ? "Sending…" : "Send to my inbox"}
         </Button>
         <Link
-          href="/dashboard?tab=review"
+          href="/dashboard"
           className={buttonVariants({ variant: "outline" })}
         >
           Open dashboard

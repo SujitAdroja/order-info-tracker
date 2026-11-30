@@ -65,16 +65,17 @@ test("full journey: email → purchase → returned → export → delete leaves
     status: "accepted",
   });
   await expect(async () => {
-    await page.goto("/dashboard?tab=review");
+    await page.goto("/dashboard");
     await expect(page.getByTestId("purchase-card")).toHaveCount(1);
   }).toPass({ timeout: 30_000, intervals: [500, 1000, 2000] });
   await page.getByTestId("purchase-card").click();
   await expect(page).toHaveURL(/\/purchases\/[0-9a-f-]{36}$/);
   const purchaseId = page.url().split("/").pop()!;
 
-  // Give it a return window (so it has reminders), then mark Returned → reminders cancelled.
+  // Give it a return window (so it has reminders), then return it → return reminders cancelled.
   await page
-    .getByRole("link", { name: /Edit details|Set return window/ })
+    .getByRole("link", { name: /^(Edit|Edit details|Set return window)$/ })
+    .first()
     .click();
   await page
     .getByLabel("Delivery date")
@@ -91,8 +92,12 @@ test("full journey: email → purchase → returned → export → delete leaves
       await sql`select count(*)::int as n from reminders where purchase_id = ${purchaseId} and sent_at is null`;
     expect(before[0].n).toBeGreaterThan(0);
 
-    await page.getByRole("button", { name: "Returned" }).click();
-    await expect(page.getByTestId("status-badge")).toHaveText("Returned");
+    const item = page.getByTestId("item-row");
+    await item.getByRole("button", { name: "Return for refund" }).click();
+    await item.getByRole("button", { name: "Save" }).click();
+    await expect(
+      page.getByTestId("status-badge").filter({ visible: true }),
+    ).toHaveText("Returned");
     const after =
       await sql`select count(*)::int as n from reminders where purchase_id = ${purchaseId} and sent_at is null and kind = 'return'`;
     expect(after[0].n).toBe(0);

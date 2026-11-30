@@ -42,6 +42,20 @@ export function isInTransit(p: StageInput & { status: string }): boolean {
   );
 }
 
+/**
+ * Shown under "On the way": in transit, and not past its expected date (once
+ * that passes it's probably delivered; we ask "Did it arrive?" and count the
+ * return window from the expected date until the user answers).
+ */
+export function isOnTheWay(
+  p: StageInput & { status: string },
+  today: ISODate,
+): boolean {
+  if (!isInTransit(p)) return false;
+  const expected = expectedDelivery(p);
+  return expected === null || expected >= today;
+}
+
 /** Stages only move forward (a late "shipped" email can't undo "out for delivery"). */
 export function laterShippingStatus(
   a: ShippingStatus,
@@ -56,4 +70,4 @@ export function expectedDelivery(p: StageInput): ISODate | null {
 }
 
 /** Days after ordering we ask "did it arrive?" when no expected date is known. */
-export const DELIVERY_CHECK_AFTER_ORDER_DAYS = 7;
+export const DELIVERY_CHECK_AFTER_ORDER_DAYS = 5;

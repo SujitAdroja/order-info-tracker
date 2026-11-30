@@ -97,7 +97,7 @@ test("forwarded order → review draft → delivered merges → cancelled; raw d
     status: "duplicate",
   });
 
-  await eventually(page, "/dashboard?tab=review", async () => {
+  await eventually(page, "/dashboard", async () => {
     await expect(
       page.getByTestId("purchase-card").filter({ hasText: "Amazon.in" }),
     ).toBeVisible();
@@ -141,8 +141,9 @@ test("forwarded order → review draft → delivered merges → cancelled; raw d
     await expect(page.getByTestId("status-badge")).toHaveText("Cancelled");
   });
 
-  // Only one purchase exists for this order (EC-ING-02/03).
-  await page.goto("/dashboard?tab=history");
+  // Only one purchase exists for this order (EC-ING-02/03); being cancelled,
+  // its refund is tracked under Returns & refunds.
+  await page.goto("/dashboard?tab=returns");
   await expect(
     page.getByTestId("purchase-card").filter({ hasText: "Amazon.in" }),
   ).toHaveCount(1);
@@ -202,16 +203,14 @@ test("'Looks right' clears email review flags", async ({ page, request }) => {
   const to = await forwardingAddress(page);
   await post(request, orderConfirmation(to, `171-${Date.now()}-9`));
 
-  await eventually(page, "/dashboard?tab=review", async () => {
+  await eventually(page, "/dashboard", async () => {
     await expect(page.getByTestId("purchase-card")).toHaveCount(1);
   });
   await page.getByTestId("purchase-card").click();
   await page.getByRole("button", { name: "Looks right" }).click();
 
-  // Amazon.in's policy isn't verified, so only the window question remains.
-  await expect(page.getByTestId("review-callout")).toContainText(
-    "We don't know the return window",
-  );
+  // An unknown window is a 7-day estimate, not a question: nothing left to review.
+  await expect(page.getByTestId("review-callout")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Looks right" })).toHaveCount(
     0,
   );

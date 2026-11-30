@@ -3,6 +3,7 @@ import type { ItemStatus } from "@/lib/deadlines/compute";
 import type { ParsedItem, ParsedOrder } from "@/lib/ingest/types";
 import { laterShippingStatus } from "@/lib/purchases/order-stage";
 import type { ShippingStatus } from "@/lib/purchases/constants";
+import type { ReturnStep } from "@/lib/purchases/journey";
 
 /**
  * Section 6.4 merge rules, as a pure decision. The DB layer (upsert.ts)
@@ -43,12 +44,20 @@ export type ExistingPurchase = {
   returnWindowDays: number | null;
   returnWindowSource: string | null;
   userEditedFields: string[];
-  items: { id: string; name: string; itemStatus: ItemStatus }[];
+  items: {
+    id: string;
+    name: string;
+    itemStatus: ItemStatus;
+    returnType?: string | null;
+    returnStage?: string | null;
+  }[];
 };
 
 export type PurchaseFields = {
   orderDate?: ISODate;
   shippingStatus?: ShippingStatus;
+  shippedOn?: ISODate;
+  outForDeliveryOn?: ISODate;
   deliveryDate?: ISODate | null;
   deliveryDateEstimated?: boolean;
   currency?: string | null;
@@ -77,9 +86,13 @@ export type MergePlan =
       kind: "update";
       fields: PurchaseFields;
       addItems: ParsedItem[];
-      itemStatus: { id: string; status: ItemStatus }[];
-      /** For purchases without items, where item statuses can't carry it. */
-      purchaseStatus?: "cancelled" | "returned";
+      /**
+       * Journey steps per item, applied in order (lib/purchases/journey.ts).
+       * `id: null` = the purchase has no items yet: one is added for it.
+       */
+      itemSteps: { id: string | null; steps: ReturnStep[] }[];
+      /** Refund amount stated by the email (single item only). */
+      refundAmount?: string | null;
     };
 
 const UPDATE_TYPES = new Set(["cancelled", "refund", "return_initiated"]);
@@ -129,6 +142,8 @@ export type MergeContext = {
   today: ISODate;
   /** A "shipped" email that says the parcel is out for delivery today. */
   outForDelivery?: boolean;
+  /** A "refund" email that says the money was credited (not just started). */
+  refundCompleted?: boolean;
 };
 
 /** Order-tracking stage an email implies (delivered is a delivery date, not a stage). */
@@ -186,6 +201,7 @@ function planCreate(order: ParsedOrder, ctx: MergeContext): MergePlan {
     fields: {
       orderDate,
       shippingStatus: shippingStatusFrom(order, ctx) ?? "ordered",
+      ...stageDates(shippingStatusFrom(order, ctx), ctx),
       deliveryDate,
       deliveryDateEstimated: deliveryDate !== null && !actualDelivery,
       currency: order.currency,
@@ -239,7 +255,10 @@ function planUpdate(
   const stage = shippingStatusFrom(order, ctx);
   if (stage) {
     const next = laterShippingStatus(existing.shippingStatus, stage);
-    if (next !== existing.shippingStatus) fields.shippingStatus = next;
+    if (next !== existing.shippingStatus) {
+      fields.shippingStatus = next;
+      Object.assign(fields, stageDates(next, ctx));
+    }
   }
 
   // Delivery dates (EC-ING-03, EC-DATE-01).
@@ -270,39 +289,63 @@ function planUpdate(
   const addItems =
     existing.items.length === 0 && canSet("items") ? order.items : [];
 
-  // Status-changing emails.
-  const itemStatus: { id: string; status: ItemStatus }[] = [];
-  const open = existing.items.filter(
-    (i) => i.itemStatus !== "cancelled" && i.itemStatus !== "returned",
-  );
-  const targets = (names: string[]) =>
-    names.length === 0
-      ? open
-      : open.filter((i) => names.some((n) => itemNamesMatch(i.name, n)));
+  // Cancellation, return and refund emails move items along their journey.
+  const itemSteps: { id: string | null; steps: ReturnStep[] }[] = [];
+  const named = order.items.map((x) => x.name);
+  const pick = (ok: (i: ExistingPurchase["items"][number]) => boolean) => {
+    const pool = existing.items.filter(ok);
+    return named.length
+      ? pool.filter((i) => named.some((n) => itemNamesMatch(i.name, n)))
+      : pool;
+  };
+  const fresh = (i: ExistingPurchase["items"][number]) =>
+    i.itemStatus === "active" && !i.returnStage;
 
   if (order.email_type === "cancelled") {
-    for (const i of targets(order.items.map((x) => x.name))) {
-      itemStatus.push({ id: i.id, status: "cancelled" });
+    for (const i of pick(fresh))
+      itemSteps.push({ id: i.id, steps: ["cancel_order"] });
+    if (!existing.items.length)
+      itemSteps.push({ id: null, steps: ["cancel_order"] });
+  } else if (order.email_type === "return_initiated") {
+    for (const i of pick(fresh))
+      itemSteps.push({ id: i.id, steps: ["start_refund"] });
+    if (!existing.items.length)
+      itemSteps.push({ id: null, steps: ["start_refund"] });
+  } else if (order.email_type === "refund") {
+    const last: ReturnStep = ctx.refundCompleted
+      ? "refund_received"
+      : "refund_started";
+    for (const i of pick(
+      (i) =>
+        fresh(i) || (i.returnType === "refund" && i.returnStage !== "refunded"),
+    )) {
+      itemSteps.push({
+        id: i.id,
+        steps: fresh(i) ? ["start_refund", last] : [last],
+      });
     }
-  } else if (
-    order.email_type === "refund" ||
-    order.email_type === "return_initiated"
-  ) {
-    for (const i of targets(order.items.map((x) => x.name))) {
-      itemStatus.push({ id: i.id, status: "returned" });
+    if (!existing.items.length) {
+      itemSteps.push({ id: null, steps: ["start_refund", last] });
     }
   }
+  const refundAmount =
+    itemSteps.length === 1 &&
+    (order.email_type === "refund" || order.email_type === "cancelled") &&
+    order.total_amount !== null
+      ? toMoney(order.total_amount)
+      : null;
 
-  let purchaseStatus: "cancelled" | "returned" | undefined;
-  if (existing.items.length === 0) {
-    if (order.email_type === "cancelled") purchaseStatus = "cancelled";
-    if (
-      order.email_type === "refund" ||
-      order.email_type === "return_initiated"
-    ) {
-      purchaseStatus = "returned";
-    }
-  }
+  return { kind: "update", fields, addItems, itemSteps, refundAmount };
+}
 
-  return { kind: "update", fields, addItems, itemStatus, purchaseStatus };
+/** The date a shipping stage was reached, for the order timeline. */
+function stageDates(
+  stage: ShippingStatus | null,
+  ctx: MergeContext,
+): Pick<PurchaseFields, "shippedOn" | "outForDeliveryOn"> {
+  const on = ctx.emailDate ?? ctx.today;
+  if (stage === "shipped") return { shippedOn: on };
+  if (stage === "out_for_delivery")
+    return { shippedOn: on, outForDeliveryOn: on };
+  return {};
 }

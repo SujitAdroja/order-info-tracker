@@ -21,7 +21,12 @@ import {
  */
 
 export type ReminderKind =
-  "return" | "warranty" | "review_needed" | "delivery_check";
+  | "return"
+  | "warranty"
+  | "review_needed"
+  | "delivery_check"
+  | "pickup_check"
+  | "refund_check";
 
 export type PlannedReminder = {
   kind: ReminderKind;
@@ -45,6 +50,9 @@ export type PlanInput = {
     itemStatus: string;
     warrantyEnd: ISODate | null;
     extendedWarrantyEnd: ISODate | null;
+    returnStage?: string | null;
+    pickupOn?: ISODate | null;
+    refundExpectedBy?: ISODate | null;
   }[];
   timeZone: string;
   reminderHour: number;
@@ -53,7 +61,7 @@ export type PlanInput = {
   warranty?: boolean;
 };
 
-export const RETURN_OFFSETS = [7, 3, 1, 0] as const;
+export const RETURN_OFFSETS = [3, 1, 0] as const;
 export const WARRANTY_OFFSETS = [30, 7] as const;
 export const QUIET_START_HOUR = 22; // 22:00–08:00 local: never send
 export const QUIET_END_HOUR = 8;
@@ -176,15 +184,14 @@ export function planReminders(input: PlanInput): PlannedReminder[] {
     }
   }
 
-  // Order tracking: "Did your order arrive?" the day after the expected
-  // delivery, or a week after ordering when no date is known. Confirming the
-  // delivery date matters: the return window starts from it.
+  // Order tracking: "Did your order arrive?" on the expected day, or 5 days
+  // after ordering when no date is known. Confirming the delivery date
+  // matters: the return window starts from it.
   if (isInTransit(input)) {
     const expected = expectedDelivery(input);
-    const checkOn = expected
-      ? addDaysISO(expected, 1)
-      : addDaysISO(input.orderDate, DELIVERY_CHECK_AFTER_ORDER_DAYS);
-    const at = scheduleOn(checkOn, input, today, null);
+    const checkOn =
+      expected ?? addDaysISO(input.orderDate, DELIVERY_CHECK_AFTER_ORDER_DAYS);
+    const at = scheduleOn(maxISO(checkOn, today), input, today, null);
     if (at) {
       out.push({
         kind: "delivery_check",
@@ -195,25 +202,32 @@ export function planReminders(input: PlanInput): PlannedReminder[] {
     }
   }
 
-  // Review needed: 1 hour after creation, then once more after 2 days.
-  // Stale ones (more than a day overdue) are skipped rather than sent late.
-  if (input.needsReview && input.status !== "cancelled") {
-    for (const [label, ms] of [
-      ["R+1h", 60 * 60 * 1000],
-      ["R+2d", 2 * 24 * 60 * 60 * 1000],
-    ] as const) {
-      const due = new Date(input.createdAt.getTime() + ms);
-      if (due.getTime() < input.now.getTime() - 24 * 60 * 60 * 1000) continue;
-      const at = shiftOutOfQuietHours(
-        due < input.now ? input.now : due,
-        input.timeZone,
-      );
-      out.push({
-        kind: "review_needed",
-        offsetLabel: label,
-        itemId: null,
-        sendAt: at,
-      });
+  // Returns under way: "Was it picked up?" on the pickup day, and "Did you
+  // get your refund?" the day after it was expected. "Not yet" moves the
+  // date, which gives a new label (so it's asked again).
+  for (const item of input.items) {
+    if (item.returnStage === "pickup_scheduled" && item.pickupOn) {
+      const at = scheduleOn(maxISO(item.pickupOn, today), input, today, null);
+      if (at) {
+        out.push({
+          kind: "pickup_check",
+          offsetLabel: `P:${item.pickupOn}`,
+          itemId: item.id,
+          sendAt: at,
+        });
+      }
+    }
+    if (item.returnStage === "refund_started" && item.refundExpectedBy) {
+      const askOn = addDaysISO(item.refundExpectedBy, 1);
+      const at = scheduleOn(maxISO(askOn, today), input, today, null);
+      if (at) {
+        out.push({
+          kind: "refund_check",
+          offsetLabel: `F:${item.refundExpectedBy}`,
+          itemId: item.id,
+          sendAt: at,
+        });
+      }
     }
   }
 

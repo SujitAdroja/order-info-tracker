@@ -420,38 +420,55 @@ self.addEventListener("push", (event) => {
       badge: "/icons/badge-96.png",
       tag: data.tag || undefined,
       renotify: Boolean(data.tag),
-      data: { url: safePath(data.url), purchaseId: data.purchaseId || null },
+      data: {
+        url: safePath(data.url),
+        purchaseId: data.purchaseId || null,
+        itemId: data.itemId || null,
+      },
       actions: Array.isArray(data.actions) ? data.actions.slice(0, 2) : [],
     }),
   );
 });
 
+/** Lock-screen buttons → what we tell the user after it's saved. */
+const ACTION_DONE = {
+  returned: ["Return started", "We'll track it until the refund arrives."],
+  start_return: ["Return started", "We'll track it until the refund arrives."],
+  kept: ["Marked as kept", "We'll stop return reminders for it."],
+  arrived: ["Marked as delivered", "The return window counts from today."],
+  not_delivered: ["Okay", "We'll ask again in 2 days."],
+  picked_up: ["Marked as picked up", "We'll follow the refund next."],
+  not_picked_up: ["Okay", "We'll ask again tomorrow."],
+  refund_received: ["Refund received", "All done for this return."],
+  refund_not_yet: ["Okay", "We'll ask again in 2 days."],
+};
+
 self.addEventListener("notificationclick", (event) => {
   const n = event.notification;
-  const { url, purchaseId } = n.data || {};
+  const { url, purchaseId, itemId } = n.data || {};
   n.close();
 
-  if ((event.action === "returned" || event.action === "kept") && purchaseId) {
+  const done = ACTION_DONE[event.action];
+  if (done && purchaseId) {
     event.waitUntil(
       (async () => {
         try {
           const res = await fetch("/api/notifications/action", {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ purchaseId, action: event.action }),
+            body: JSON.stringify({
+              purchaseId,
+              itemId: itemId || null,
+              action: event.action,
+            }),
           });
           if (res.ok) {
-            await self.registration.showNotification(
-              event.action === "returned"
-                ? "Marked as returned"
-                : "Marked as kept",
-              {
-                body: "We'll stop return reminders for it.",
-                icon: "/icons/icon-192.png",
-                badge: "/icons/badge-96.png",
-                tag: n.tag || undefined,
-              },
-            );
+            await self.registration.showNotification(done[0], {
+              body: done[1],
+              icon: "/icons/icon-192.png",
+              badge: "/icons/badge-96.png",
+              tag: n.tag || undefined,
+            });
             return;
           }
         } catch {

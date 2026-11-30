@@ -2,7 +2,7 @@ import "server-only";
 import { and, desc, eq, isNull, notInArray, or, sql } from "drizzle-orm";
 import { getDb, type Db, type Tx } from "@/lib/db";
 import { purchaseItems, purchases, stores } from "@/lib/db/schema";
-import { maxISO, todayInTimeZone, type ISODate } from "@/lib/dates";
+import { addDaysISO, maxISO, todayInTimeZone, type ISODate } from "@/lib/dates";
 import {
   computeDeadlines,
   type DeadlineResult,
@@ -14,13 +14,20 @@ import {
   type PurchaseInput,
 } from "@/lib/purchases/input";
 import {
-  applyStatusAction,
   derivePurchaseStatus,
   type PurchaseStatus,
   type StatusAction,
 } from "@/lib/purchases/status";
 import type { StorePolicyInfo } from "@/lib/purchases/policy-hint";
-import type { ShippingStatus } from "@/lib/purchases/constants";
+import type { ReturnStage, ShippingStatus } from "@/lib/purchases/constants";
+import {
+  applyReturnStep,
+  nextSteps,
+  pendingRefund,
+  returnInProgress,
+  RETURN_STAGE_LABELS,
+  type ReturnStep,
+} from "@/lib/purchases/journey";
 import { regenerateReminders } from "@/lib/reminders/service";
 import type { CurrentUser } from "@/lib/session";
 
@@ -94,6 +101,7 @@ type ComputeArgs = {
     warrantyMonths: number | null;
     extendedWarrantyEnd: ISODate | null;
     itemStatus: ItemStatus;
+    replacementDeliveredOn?: ISODate | null;
   }[];
   store: StoreWithPolicies | null;
   timeZone: string;
@@ -282,8 +290,15 @@ export async function updatePurchase(
             ? "email"
             : "user";
 
+      const replacedOn = new Map(
+        existing.items.map((i) => [i.id, i.replacementDeliveredOn]),
+      );
       const result = compute({
         ...input,
+        items: input.items.map((i) => ({
+          ...i,
+          replacementDeliveredOn: i.id ? (replacedOn.get(i.id) ?? null) : null,
+        })),
         deliveryDateEstimated,
         returnWindowSource,
         store,
@@ -428,55 +443,164 @@ export async function setPurchaseStatus(
   purchaseId: string,
   action: StatusAction,
 ): Promise<boolean> {
-  const db = getDb();
-  return db.transaction(async (tx) => {
+  // Whole-order buttons are the item journey applied to every item it fits.
+  const step: ReturnStep = {
+    returned: "start_refund",
+    kept: "keep",
+    cancelled: "cancel_order",
+    reopen: "undo",
+  }[action] as ReturnStep;
+  const res = await advanceItems(user, purchaseId, { itemIds: null, step });
+  return res.ok;
+}
+
+export type AdvanceInput = {
+  /** Items to move; null = every item the step fits. */
+  itemIds: string[] | null;
+  step: ReturnStep;
+  /** Defaults to today. */
+  on?: ISODate | null;
+  amount?: string | null;
+};
+
+export type AdvanceResult = { ok: true } | { ok: false; error: string };
+
+/** Steps that need an item to hang the return or refund on. */
+const NEEDS_ITEM: ReadonlySet<ReturnStep> = new Set([
+  "start_refund",
+  "start_replacement",
+  "cancel_order",
+]);
+
+/**
+ * One step of the return / refund / replacement journey for some items of a
+ * purchase (the buttons, notification actions and status emails). Then
+ * recomputes deadlines, status and reminders.
+ */
+export async function advanceItems(
+  user: CurrentUser,
+  purchaseId: string,
+  input: AdvanceInput,
+): Promise<AdvanceResult> {
+  const today = todayInTimeZone(user.timezone);
+  const on = input.on ?? today;
+  const latest =
+    input.step === "pickup_scheduled" ? addDaysISO(today, 60) : today;
+  if (on > latest) {
+    return { ok: false, error: "That date can't be in the future." };
+  }
+
+  return getDb().transaction(async (tx) => {
+    const existing = await findOwnedPurchase(tx, user.id, purchaseId);
+    if (!existing) return { ok: false as const, error: "Purchase not found." };
+    if (on < existing.orderDate) {
+      return {
+        ok: false as const,
+        error: "That date can't be before the order date.",
+      };
+    }
+
+    let items = existing.items;
+    if (!items.length) {
+      if (!NEEDS_ITEM.has(input.step)) {
+        // Keep / undo on a purchase without item names: status only.
+        await tx
+          .update(purchases)
+          .set({ status: input.step === "keep" ? "kept" : "active" })
+          .where(eq(purchases.id, existing.id));
+        await recomputePurchase(tx, existing.id, user.timezone);
+        return { ok: true as const };
+      }
+      // A return needs an item: one standing for the whole order.
+      const [placeholder] = await tx
+        .insert(purchaseItems)
+        .values({
+          purchaseId: existing.id,
+          name: `Order from ${existing.storeName}`.slice(0, 200),
+          quantity: 1,
+          unitPrice: existing.totalAmount,
+        })
+        .returning();
+      items = [placeholder];
+    }
+
+    const targets = input.itemIds
+      ? items.filter((i) => input.itemIds!.includes(i.id))
+      : items.filter((i) => nextSteps(i).includes(input.step));
+    if (!targets.length) {
+      return { ok: false as const, error: "Nothing to update." };
+    }
+
+    let changed = 0;
+    let lastError = "Nothing to update.";
+    for (const item of targets) {
+      const res = applyReturnStep(item, {
+        step: input.step,
+        on,
+        amount: input.amount ?? null,
+      });
+      if (!res.ok) {
+        lastError = res.error;
+        continue;
+      }
+      await tx
+        .update(purchaseItems)
+        .set(res.fields)
+        .where(
+          and(
+            eq(purchaseItems.id, item.id),
+            eq(purchaseItems.purchaseId, existing.id),
+          ),
+        );
+      changed++;
+    }
+    if (!changed) return { ok: false as const, error: lastError };
+
+    // A delivered replacement before a confirmed delivery means it arrived.
+    await recomputePurchase(tx, existing.id, user.timezone);
+    return { ok: true as const };
+  });
+}
+
+/** "Not yet" on "Did your order arrive?": expect it in 2 days, ask again then. */
+export async function postponeDelivery(
+  user: CurrentUser,
+  purchaseId: string,
+): Promise<boolean> {
+  const today = todayInTimeZone(user.timezone);
+  return getDb().transaction(async (tx) => {
     const existing = await findOwnedPurchase(tx, user.id, purchaseId);
     if (!existing) return false;
-
-    const nextItemStatuses = applyStatusAction(
-      action,
-      existing.items.map((i) => i.itemStatus),
-    );
-    const today = todayInTimeZone(user.timezone);
-    const result = compute({
-      orderDate: existing.orderDate,
-      deliveryDate: existing.deliveryDate,
-      deliveryDateEstimated: existing.deliveryDateEstimated,
-      returnWindowDays: existing.returnWindowDays,
-      returnWindowSource: explicitSource(existing.returnWindowSource),
-      nonReturnable: existing.nonReturnable,
-      items: existing.items.map((item, i) => ({
-        ...item,
-        itemStatus: nextItemStatuses[i],
-      })),
-      store: existing.store,
-      timeZone: user.timezone,
-      today,
-    });
-
-    // With no items, the action sets the purchase status directly.
-    const fallback: PurchaseStatus = action === "reopen" ? "active" : action;
-    const status = existing.items.length
-      ? derivePurchaseStatus(
-          nextItemStatuses,
-          existing.status,
-          result.shouldExpire,
-        )
-      : derivePurchaseStatus([], fallback, result.shouldExpire);
-
-    for (const [i, item] of existing.items.entries()) {
-      if (item.itemStatus !== nextItemStatuses[i]) {
-        await tx
-          .update(purchaseItems)
-          .set({ itemStatus: nextItemStatuses[i] })
-          .where(eq(purchaseItems.id, item.id));
-      }
-    }
+    if (existing.deliveryDate && !existing.deliveryDateEstimated) return true;
     await tx
       .update(purchases)
-      .set({ status, ...purchaseColumnsFrom(result, existing.reviewReasons) })
+      .set({ deliveryDate: addDaysISO(today, 2), deliveryDateEstimated: true })
       .where(eq(purchases.id, existing.id));
-    // EC-PUSH-06: returned/kept/cancelled drops the reminders that no longer apply.
+    await recomputePurchase(tx, existing.id, user.timezone);
+    return true;
+  });
+}
+
+/** "Not yet" on a pickup or refund check: ask again later. */
+export async function postponeItemCheck(
+  user: CurrentUser,
+  purchaseId: string,
+  itemId: string,
+  kind: "pickup" | "refund",
+): Promise<boolean> {
+  const today = todayInTimeZone(user.timezone);
+  return getDb().transaction(async (tx) => {
+    const existing = await findOwnedPurchase(tx, user.id, purchaseId);
+    const item = existing?.items.find((i) => i.id === itemId);
+    if (!existing || !item) return false;
+    await tx
+      .update(purchaseItems)
+      .set(
+        kind === "pickup"
+          ? { pickupOn: addDaysISO(today, 1) }
+          : { refundExpectedBy: addDaysISO(today, 2) },
+      )
+      .where(eq(purchaseItems.id, item.id));
     await regenerateReminders(tx, existing.id);
     return true;
   });
@@ -526,6 +650,15 @@ export async function setOrderStage(
         .update(purchases)
         .set({
           shippingStatus: stage,
+          ...(stage === "shipped" && !existing.shippedOn
+            ? { shippedOn: today }
+            : {}),
+          ...(stage === "out_for_delivery" && !existing.outForDeliveryOn
+            ? {
+                outForDeliveryOn: today,
+                shippedOn: existing.shippedOn ?? today,
+              }
+            : {}),
           // Undo a delivery marked by mistake: back to an estimate.
           ...(existing.deliveryDate && !existing.deliveryDateEstimated
             ? { deliveryDateEstimated: true }
@@ -694,6 +827,14 @@ export type PurchaseSummary = {
   shippingStatus: ShippingStatus;
   deliveryDate: ISODate | null;
   deliveryDateEstimated: boolean;
+  /** Items with a return, refund or replacement still under way. */
+  returnsInProgress: number;
+  /** Money still to come back (sum over refunds in progress). */
+  refundPending: number;
+  /** "Picked up", "Refund started"… for the first item under way. */
+  returnStageLabel: string | null;
+  /** Earliest "refund expected by" among refunds under way. */
+  refundExpectedBy: ISODate | null;
 };
 
 const GONE_ITEM: ReadonlySet<string> = new Set(["returned", "cancelled"]);
@@ -727,6 +868,12 @@ export async function listPurchaseSummaries(
           itemStatus: true,
           warrantyEnd: true,
           extendedWarrantyEnd: true,
+          quantity: true,
+          unitPrice: true,
+          returnType: true,
+          returnStage: true,
+          refundAmount: true,
+          refundExpectedBy: true,
         },
       },
     },
@@ -745,6 +892,26 @@ export async function listPurchaseSummaries(
         ? `${items[0].name} + ${items.length - 1} more`
         : items[0].name
       : p.storeName;
-    return { ...p, title, latestWarrantyEnd };
+    const underWay = items.filter((i) => returnInProgress(i));
+    const refunds = underWay
+      .map((i) => pendingRefund(i))
+      .filter((n): n is number => n !== null);
+    const expected = underWay
+      .map((i) =>
+        i.returnStage === "refund_started" ? i.refundExpectedBy : null,
+      )
+      .filter((d): d is string => d !== null)
+      .sort()[0];
+    return {
+      ...p,
+      title,
+      latestWarrantyEnd,
+      returnsInProgress: underWay.length,
+      refundPending: refunds.reduce((a, b) => a + b, 0),
+      returnStageLabel: underWay[0]?.returnStage
+        ? RETURN_STAGE_LABELS[underWay[0].returnStage as ReturnStage]
+        : null,
+      refundExpectedBy: expected ?? null,
+    };
   });
 }

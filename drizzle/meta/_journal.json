@@ -36,6 +36,13 @@
       "when": 1795667916683,
       "tag": "0004_order_tracking",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796017021236,
+      "tag": "0005_order_journey",
+      "breakpoints": true
     }
   ]
 }

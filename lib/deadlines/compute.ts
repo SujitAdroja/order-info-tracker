@@ -6,6 +6,7 @@ import {
   type ISODate,
 } from "@/lib/dates";
 import {
+  DEFAULT_RETURN_DAYS,
   NON_RETURNABLE_CATEGORIES,
   WARRANTY_DEFAULT_MONTHS,
   type Category,
@@ -25,6 +26,8 @@ export type DeadlineItemInput = {
   extendedWarrantyEnd: ISODate | null;
   itemStatus: ItemStatus;
   nonReturnable?: boolean;
+  /** A delivered replacement: this item's window counts from this date. */
+  replacementDeliveredOn?: ISODate | null;
 };
 
 export type CategoryPolicy = {
@@ -71,6 +74,7 @@ export type ItemDeadlines = {
   effectiveWarrantyEnd: ISODate | null;
 };
 
+/** Kept for older rows; the window is never unknown now (7-day default). */
 export type ReviewReason = "unknown_return_window";
 
 export type DeadlineResult = {
@@ -112,17 +116,8 @@ function resolveReturnBase(input: DeadlineInput): {
     return { base: "order", date: orderDate, estimated: false };
   }
 
-  if (!store) {
-    // Unknown store: we don't know whether the window counts from order or
-    // delivery. Conservative rule: use the earlier (order) date, and flag it
-    // estimated unless delivery is known to be the same day.
-    const sameDay =
-      deliveryDate !== null &&
-      !deliveryDateEstimated &&
-      deliveryDate === orderDate;
-    return { base: "order", date: orderDate, estimated: !sameDay };
-  }
-
+  // Known stores that count from delivery, and unknown stores (most stores
+  // in India count from delivery).
   if (deliveryDate && !deliveryDateEstimated) {
     return { base: "delivery", date: deliveryDate, estimated: false };
   }
@@ -177,8 +172,8 @@ function resolveItemWindow(
     return { days: storeDays, source: "store", nonReturnable: storeDays === 0 };
   }
 
-  // 5: unknown (EC-DATE-04).
-  return { days: null, source: null, nonReturnable: false };
+  // 5: nothing known: a 7-day estimate the user can change (never blocks).
+  return { days: DEFAULT_RETURN_DAYS, source: "default", nonReturnable: false };
 }
 
 function resolveWarranty(input: DeadlineInput, item: DeadlineItemInput) {
@@ -226,9 +221,11 @@ export function computeDeadlines(input: DeadlineInput): DeadlineResult {
 
   const computed: ItemDeadlines[] = items.map((item) => {
     const window = resolveItemWindow(input, item);
+    // A delivered replacement has its own, actual, start date.
+    const start = item.replacementDeliveredOn ?? base.date;
     const returnDeadline =
       !window.nonReturnable && window.days != null
-        ? addDaysISO(base.date, window.days)
+        ? addDaysISO(start, window.days)
         : null;
     return {
       returnWindowDays: window.days,
@@ -248,10 +245,7 @@ export function computeDeadlines(input: DeadlineInput): DeadlineResult {
     .sort((a, b) => a.returnDeadline!.localeCompare(b.returnDeadline!));
   const earliest = withDeadline[0] ?? null;
 
-  const unknownWindow = returnable.some((c) => c.returnWindowDays === null);
-  const reviewReasons: ReviewReason[] = unknownWindow
-    ? ["unknown_return_window"]
-    : [];
+  const reviewReasons: ReviewReason[] = [];
 
   const returnDeadline = earliest?.returnDeadline ?? null;
   const nonReturnable = tracked.length > 0 && returnable.length === 0;
@@ -266,10 +260,8 @@ export function computeDeadlines(input: DeadlineInput): DeadlineResult {
       .sort()
       .at(-1) ?? null;
 
-  // Return side is "over" when nothing returnable remains open. An unknown
-  // window keeps the purchase open until the user sets it.
-  const returnOver =
-    !unknownWindow && (returnDeadline === null || returnDeadline < input.today);
+  // Return side is "over" when nothing returnable remains open.
+  const returnOver = returnDeadline === null || returnDeadline < input.today;
   const warrantyOver =
     latestWarrantyEnd === null || latestWarrantyEnd < input.today;
 
@@ -284,7 +276,17 @@ export function computeDeadlines(input: DeadlineInput): DeadlineResult {
     returnDeadlineEndsAt: returnDeadline
       ? endOfDayInTimeZone(returnDeadline, input.timeZone)
       : null,
-    returnDeadlineEstimated: returnDeadline !== null && base.estimated,
+    // Estimated: the start date is a guess (no actual delivery yet), or the
+    // number of days is the 7-day default.
+    returnDeadlineEstimated:
+      returnDeadline !== null &&
+      ((base.estimated &&
+        !items.some(
+          (it, n) =>
+            it.replacementDeliveredOn &&
+            computed[n].returnDeadline === returnDeadline,
+        )) ||
+        earliest?.returnWindowSource === "default"),
     nonReturnable,
     returnClosed,
     needsReview: reviewReasons.length > 0,

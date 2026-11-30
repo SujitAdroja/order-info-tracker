@@ -68,9 +68,8 @@ describe("dashboard tabs", () => {
   // Delivered by default; order-tracking cases override the delivery fields.
   const p = (over: Partial<BucketablePurchase>): BucketablePurchase => ({
     status: "active",
-    needsReview: false,
     returnDeadline: null,
-    latestWarrantyEnd: null,
+    returnsInProgress: 0,
     orderDate: "2026-03-01",
     shippingStatus: "ordered",
     deliveryDate: "2026-03-03",
@@ -78,13 +77,7 @@ describe("dashboard tabs", () => {
     ...over,
   });
 
-  it("warranty tab is hidden while FEATURES.warranty is off", () => {
-    expect(
-      tabsFor(p({ status: "kept", latestWarrantyEnd: "2027-01-01" }), today),
-    ).toEqual(["history"]);
-  });
-
-  it("not delivered yet → Orders (and still Returns while the estimate is open)", () => {
+  it("not delivered yet → On the way, while its expected date hasn't passed", () => {
     expect(tabsFor(p({ deliveryDate: null }), today)).toEqual(["orders"]);
     expect(
       tabsFor(
@@ -92,18 +85,30 @@ describe("dashboard tabs", () => {
           shippingStatus: "shipped",
           deliveryDate: "2026-03-12",
           deliveryDateEstimated: true,
-          returnDeadline: "2026-03-22",
+          returnDeadline: "2026-03-19",
         }),
         today,
       ),
-    ).toEqual(["orders", "returns"]);
-    // Delivered, cancelled or returned → not in Orders.
+    ).toEqual(["orders"]);
     expect(
       tabsFor(p({ status: "cancelled", deliveryDate: null }), today),
     ).toEqual(["history"]);
   });
 
-  it("sorts Orders by expected arrival, unknown dates last (newest first)", () => {
+  it("past its expected date → probably delivered: Delivered", () => {
+    expect(
+      tabsFor(
+        p({
+          deliveryDate: "2026-03-08",
+          deliveryDateEstimated: true,
+          returnDeadline: "2026-03-15",
+        }),
+        today,
+      ),
+    ).toEqual(["delivered"]);
+  });
+
+  it("sorts On the way by expected arrival, unknown dates last (newest first)", () => {
     const soon = p({ deliveryDate: "2026-03-11", deliveryDateEstimated: true });
     const later = p({
       deliveryDate: "2026-03-15",
@@ -116,58 +121,39 @@ describe("dashboard tabs", () => {
     ).toEqual([soon, later, unknownNew, unknownOld]);
   });
 
-  it("open return window → Returns; also warranty → both tabs", () => {
+  it("delivered with the return window open → Delivered", () => {
+    expect(tabsFor(p({ returnDeadline: "2026-03-10" }), today)).toEqual([
+      "delivered",
+    ]);
+  });
+
+  it("a return under way → Returns & refunds (and Delivered for the rest)", () => {
     expect(
-      tabsFor(p({ returnDeadline: "2026-03-10" }), today, { warranty: true }),
+      tabsFor(p({ status: "returned", returnsInProgress: 1 }), today),
     ).toEqual(["returns"]);
     expect(
-      tabsFor(
-        p({ returnDeadline: "2026-03-12", latestWarrantyEnd: "2027-03-01" }),
-        today,
-        { warranty: true },
-      ),
-    ).toEqual(["returns", "warranty"]);
+      tabsFor(p({ returnDeadline: "2026-03-12", returnsInProgress: 1 }), today),
+    ).toEqual(["delivered", "returns"]);
   });
 
-  it("kept items show under warranty only", () => {
-    expect(
-      tabsFor(
-        p({
-          status: "kept",
-          returnDeadline: "2026-03-12",
-          latestWarrantyEnd: "2027-01-01",
-        }),
-        today,
-        { warranty: true },
-      ),
-    ).toEqual(["warranty"]);
-  });
-
-  it("needs review shows in Review and not History", () => {
-    expect(tabsFor(p({ needsReview: true }), today)).toEqual(["review"]);
-  });
-
-  it("closed, returned, cancelled → History", () => {
+  it("closed, kept, refunded, cancelled → History", () => {
     expect(tabsFor(p({ returnDeadline: "2026-03-09" }), today)).toEqual([
       "history",
     ]);
     expect(
-      tabsFor(p({ status: "returned", needsReview: true }), today),
+      tabsFor(p({ status: "kept", returnDeadline: "2026-03-12" }), today),
     ).toEqual(["history"]);
+    expect(tabsFor(p({ status: "returned" }), today)).toEqual(["history"]);
     expect(tabsFor(p({ status: "cancelled" }), today)).toEqual(["history"]);
   });
 
-  it("sorts Returns by deadline and Warranty by end date", () => {
-    const a = p({
-      returnDeadline: "2026-03-20",
-      latestWarrantyEnd: "2027-01-01",
-    });
-    const b = p({
-      returnDeadline: "2026-03-11",
-      latestWarrantyEnd: "2028-01-01",
-    });
-    const buckets = bucketPurchases([a, b], today, { warranty: true });
-    expect(buckets.returns).toEqual([b, a]);
-    expect(buckets.warranty).toEqual([a, b]);
+  it("sorts Delivered by deadline and Returns by refund due date", () => {
+    const a = p({ returnDeadline: "2026-03-20" });
+    const b = p({ returnDeadline: "2026-03-11" });
+    expect(bucketPurchases([a, b], today).delivered).toEqual([b, a]);
+    const r1 = p({ returnsInProgress: 1, refundExpectedBy: "2026-03-18" });
+    const r2 = p({ returnsInProgress: 1, refundExpectedBy: "2026-03-12" });
+    const r3 = p({ returnsInProgress: 1 });
+    expect(bucketPurchases([r3, r1, r2], today).returns).toEqual([r2, r1, r3]);
   });
 });

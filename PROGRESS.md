@@ -391,4 +391,27 @@ desktop).
 - **Still asks for the return window** for Amazon.in/.com, Myntra, AJIO and Croma: their policies
   aren't verified yet (pages were unreadable on 2026-11-25).
 
+## Order journey, step 1 ✅ (2026-11-30)
+
+Track each item from delivery to the money back. Migration `drizzle/0005_order_journey.sql` (nullable columns only).
+
+| Item                                                                             | Where                                                                      |
+| -------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Journey state machine (refund, replacement, cancel, keep, undo)                  | `lib/purchases/journey.ts`, `tests/unit/journey.test.ts`                   |
+| Item timeline + buttons on the purchase page                                     | `components/purchases/item-journey.tsx`, `app/actions/returns.ts`          |
+| Whole-order buttons only for 0 or 2+ items                                       | `components/purchases/status-actions.tsx`                                  |
+| Tabs: On the way / Delivered / Returns & refunds / History, pending refund total | `lib/purchases/buckets.ts`, `app/(app)/dashboard/page.tsx`                 |
+| 7-day estimated window when unknown; no "needs review" from deadlines            | `lib/deadlines/compute.ts`                                                 |
+| Reminders T-3/T-1/T-0, delivery, pickup and refund checks; notification actions  | `lib/reminders/*`, `app/api/notifications/action/route.ts`, `public/sw.js` |
+| Email ingest applies stage dates and item steps (refund completed, cancelled)    | `lib/ingest/merge.ts`, `lib/ingest/upsert.ts`, `lib/ingest/process.ts`     |
+| CSV export includes journey columns                                              | `lib/account.ts`                                                           |
+
+### Decisions (please review)
+
+- A return counts the refund as expected 7 days after the refund starts (or after cancellation).
+- A replacement is a return without a refund; once delivered, the item is active again and its return window restarts from the new delivery date.
+- Steps only move forward so a late email can't undo progress; Undo resets the item.
+
+Next: step 2 (read return/pickup/refund emails — needs real samples), step 3 (late-refund follow-ups, monthly summary).
+
 ## Next: Phase 7 — Launch

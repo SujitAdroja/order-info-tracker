@@ -4,6 +4,7 @@ import { CheckIcon, PackageCheckIcon } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { setOrderStageAction } from "@/app/actions/purchases";
+import { postponeDeliveryAction } from "@/app/actions/returns";
 import { OnlineButton } from "@/components/pwa/online-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -25,6 +26,8 @@ export function OrderProgress({
   purchaseId,
   stage,
   orderDate,
+  shippedOn,
+  outForDeliveryOn,
   expected,
   deliveredOn,
   today,
@@ -32,6 +35,8 @@ export function OrderProgress({
   purchaseId: string;
   stage: OrderStage;
   orderDate: ISODate;
+  shippedOn: ISODate | null;
+  outForDeliveryOn: ISODate | null;
   expected: ISODate | null;
   deliveredOn: ISODate | null;
   today: ISODate;
@@ -42,6 +47,19 @@ export function OrderProgress({
     expected && expected < today && expected >= orderDate ? expected : today,
   );
   const current = ORDER_STAGES.indexOf(stage);
+  const stageDate: Record<OrderStage, ISODate | null> = {
+    ordered: orderDate,
+    shipped: shippedOn,
+    out_for_delivery: outForDeliveryOn,
+    delivered: deliveredOn,
+  };
+
+  const notYet = () =>
+    startTransition(async () => {
+      const res = await postponeDeliveryAction(purchaseId);
+      if (res.ok) toast.success("Okay, we'll ask again in 2 days.");
+      else toast.error(res.error);
+    });
   const late = stage !== "delivered" && expected !== null && expected < today;
 
   const go = (next: OrderStage, deliveredDate: ISODate | null = null) =>
@@ -96,6 +114,11 @@ export function OrderProgress({
               >
                 {ORDER_STAGE_LABELS[s]}
               </span>
+              {done && stageDate[s] ? (
+                <span className="text-[11px] text-muted-foreground">
+                  {formatISODate(stageDate[s]!, "d MMM")}
+                </span>
+              ) : null}
             </li>
           );
         })}
@@ -108,7 +131,7 @@ export function OrderProgress({
             ? `Expected ${formatISODate(expected!)} — running late? If it arrived, mark it delivered.`
             : expected
               ? `Expected around ${formatISODate(expected)}.`
-              : "No delivery date yet. We'll ask you a week after ordering."}
+              : "No delivery date yet. We'll ask you 5 days after ordering."}
       </p>
 
       {stage === "delivered" ? (
@@ -156,6 +179,11 @@ export function OrderProgress({
             <PackageCheckIcon aria-hidden />
             Mark as delivered
           </OnlineButton>
+          {late ? (
+            <OnlineButton variant="outline" disabled={pending} onClick={notYet}>
+              Not yet
+            </OnlineButton>
+          ) : null}
           {stage === "ordered" ? (
             <OnlineButton
               variant="outline"

@@ -86,6 +86,19 @@ async function findExisting(
   return result;
 }
 
+/** One of the user's purchases, chosen by them (never another user's). */
+async function findTarget(tx: Tx, userId: string, purchaseId: string) {
+  const row = await tx.query.purchases.findFirst({
+    where: and(
+      eq(purchases.id, purchaseId),
+      eq(purchases.userId, userId),
+      isNull(purchases.deletedAt),
+    ),
+    with: { items: true },
+  });
+  return row ? { kind: "match" as const, row } : { kind: "none" as const };
+}
+
 export async function applyOrder(
   db: Db,
   args: {
@@ -101,17 +114,18 @@ export async function applyOrder(
     extraReasons: ReviewReason[];
     outForDelivery?: boolean;
     refundCompleted?: boolean;
+    /** The user chose the order under Review: apply the email to it. */
+    targetPurchaseId?: string;
   },
 ): Promise<ApplyResult> {
   return db.transaction(async (tx) => {
     const { order } = args;
-    const found = await findExisting(
-      tx,
-      args.userId,
-      args.store,
-      args.storeName,
-      order,
-    );
+    const found = args.targetPurchaseId
+      ? await findTarget(tx, args.userId, args.targetPurchaseId)
+      : await findExisting(tx, args.userId, args.store, args.storeName, order);
+    if (found.kind === "none" && args.targetPurchaseId) {
+      return { outcome: "ignored", reason: "purchase_not_found" };
+    }
     if (found.kind === "ambiguous") {
       return {
         outcome: "review",

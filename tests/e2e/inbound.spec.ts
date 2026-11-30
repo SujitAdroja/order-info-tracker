@@ -219,40 +219,116 @@ test("'Looks right' clears email review flags", async ({ page, request }) => {
   );
 });
 
-test("a cancellation for an order we don't have goes to Review, details kept", async ({
-  page,
-  request,
-}) => {
-  await signUp(page);
-  const to = await forwardingAddress(page);
-
-  await post(request, cancellation(to, `403-${Date.now()}-7`));
-  await eventually(page, "/dashboard", async () => {
-    await expect(page.getByTestId("unreadable-emails")).toContainText(
-      "It's about an order we don't have yet.",
-    );
-  });
-  // Not turned into a purchase on a guess.
-  await expect(page.getByTestId("purchase-card")).toHaveCount(0);
-
-  // The raw email is gone; what we read is kept (encrypted) for Review.
+/** This user's emails, as stored (for privacy and Review checks). */
+async function emailsOf(to: string) {
   const sql = db();
   try {
-    const rows = await sql`
+    return await sql`
       select e.status, e.review_reason, e.raw_encrypted is null as raw_gone,
-             e.review_data is not null as has_data
+             e.review_data is not null as has_data, e.purchase_id
       from inbound_emails e
       join forwarding_addresses f on f.user_id = e.user_id
       where f.local_part = ${to.split("@")[0]}`;
-    expect(rows).toEqual([
+  } finally {
+    await sql.end();
+  }
+}
+
+/** Forwards a cancellation for an order we don't have; waits for Review. */
+async function unmatchedCancellation(page: Page, request: APIRequestContext) {
+  const to = await forwardingAddress(page);
+  const orderId = `403-${Date.now()}-7`;
+  await post(request, cancellation(to, orderId));
+  await eventually(page, "/dashboard?tab=review", async () => {
+    await expect(page.getByTestId("review-email")).toHaveCount(1);
+  });
+  return { to, orderId, card: page.getByTestId("review-email") };
+}
+
+test.describe("Review", () => {
+  test("an unmatched cancellation waits in Review, then goes to the order you pick", async ({
+    page,
+    request,
+  }) => {
+    await signUp(page);
+    // An Amazon order added by hand, without its order number.
+    await page.goto("/add");
+    await page.getByLabel("Store").fill("Amazon.in");
+    await page.getByLabel("Order date").fill("2026-03-02");
+    await page.getByLabel("Item name").fill("Kettle");
+    await page.getByLabel("Price").fill("1299");
+    await page.getByRole("button", { name: "Save purchase" }).click();
+    await expect(page).toHaveURL(/\/purchases\/[0-9a-f-]{36}$/);
+    const purchaseUrl = page.url();
+
+    const { to, orderId, card } = await unmatchedCancellation(page, request);
+    await expect(card.getByTestId("review-reason")).toHaveText(
+      "It's about an order we don't have yet.",
+    );
+    await expect(card).toContainText(`Order ${orderId}`);
+    // Other tabs point here.
+    await page.goto("/dashboard?tab=history");
+    await expect(page.getByTestId("review-banner")).toBeVisible();
+
+    // Raw email gone, what we read kept (encrypted); no purchase made on a guess.
+    expect(await emailsOf(to)).toEqual([
       {
         status: "needs_review",
         review_reason: "unmatched_order",
         raw_gone: true,
         has_data: true,
+        purchase_id: null,
       },
     ]);
-  } finally {
-    await sql.end();
-  }
+
+    // "It's about" the Kettle order (same store, suggested).
+    await page.goto("/dashboard?tab=review");
+    await expect(card.getByLabel("It's about")).toContainText("Kettle");
+    await card.getByRole("button", { name: "Add to this order" }).click();
+    await expect(page.getByTestId("review-email")).toHaveCount(0);
+
+    await page.goto(purchaseUrl);
+    await expect(page.getByTestId("item-row")).toContainText("Cancelled");
+    const [row] = await emailsOf(to);
+    expect(row).toMatchObject({
+      status: "parsed",
+      review_reason: null,
+      has_data: false,
+      purchase_id: purchaseUrl.split("/").pop(),
+    });
+  });
+
+  test("add an email from Review as a new order, details prefilled", async ({
+    page,
+    request,
+  }) => {
+    await signUp(page);
+    const { card, orderId } = await unmatchedCancellation(page, request);
+    await card.getByRole("link", { name: "Add as new order" }).click();
+    await expect(page).toHaveURL(/\/review\/[0-9a-f-]{36}$/);
+    await expect(page.getByLabel("Store")).toHaveValue("Amazon.in");
+    await expect(page.getByLabel("Order number")).toHaveValue(orderId);
+    await page.getByLabel("Item name").fill("Kettle");
+    await page.getByRole("button", { name: "Save as new order" }).click();
+    await expect(page).toHaveURL(/\/purchases\/[0-9a-f-]{36}$/);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Kettle");
+
+    await page.goto("/dashboard?tab=review");
+    await expect(page.getByTestId("review-email")).toHaveCount(0);
+  });
+
+  test("ignore an email: it leaves Review and what we read is deleted", async ({
+    page,
+    request,
+  }) => {
+    await signUp(page);
+    const { to, card } = await unmatchedCancellation(page, request);
+    await card.getByRole("button", { name: "Ignore" }).click();
+    await expect(page.getByTestId("review-email")).toHaveCount(0);
+    // Nothing else tracked: back to the empty dashboard.
+    await expect(page.getByText("Nothing tracked yet")).toBeVisible();
+    expect(await emailsOf(to)).toEqual([
+      expect.objectContaining({ status: "ignored", has_data: false }),
+    ]);
+  });
 });

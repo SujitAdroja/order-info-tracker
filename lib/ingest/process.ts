@@ -70,6 +70,9 @@ export type ReviewData = {
     /** Purchases it might belong to (ambiguous matches). */
     candidates: string[];
     order: ParsedOrder;
+    /** What the email's wording said, needed to apply it later. */
+    outForDelivery?: boolean;
+    refundCompleted?: boolean;
   }[];
 };
 
@@ -521,6 +524,12 @@ export async function processInboundEmail(
               : result.reason,
           candidates: result.candidates,
           order,
+          outForDelivery:
+            order.email_type === "shipped" &&
+            isOutForDelivery(original.subject, body),
+          refundCompleted:
+            order.email_type === "refund" &&
+            isRefundCompleted(original.subject, body),
         });
         continue;
       }

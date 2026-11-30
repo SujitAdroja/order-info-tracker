@@ -647,14 +647,16 @@ Tabs stay On the way · Delivered · Returns & refunds · History, plus **Review
 - [x] `order_date_estimated`: a missing order date uses the email's date, shown with "~", instead of a review reason
 - [x] Migration 0006 (additive; only re-maps rows created by the step-1 journey)
 
-**Phase B — review reasons and saved review data ✅**
+**Phase B — review reasons and saved review data ✅** (deployed 2026-11-30)
 - [x] Reasons: `unmatched_order`, `ambiguous_order_match`, `insufficient_order_identity`, `critical_extraction_failure`; other gaps stay per-purchase flags (no items, low confidence, image-only) shown on the purchase, never in Review
 - [x] Persist extracted data (encrypted) + reason before the raw email is deleted; cleared after 30 days
 - [x] Unmatched cancel/return/refund emails and ambiguous matches go to Review instead of being dropped or creating a new order
 - [x] Test: a normal email sequence (confirmation → shipped → delivered → return → refund) never reaches Review
 
-**Phase C — Review tab and actions**
-- [ ] Fifth tab "Review" listing emails only; actions: add as new order, attach to an existing order, edit details, ignore
+**Phase C — Review tab and actions ✅**
+- [x] Fifth tab "Review" listing emails only, with what we read (store, subject, order number, date, amount, items) and the reason
+- [x] Actions: add to one of your orders (the ambiguous shortlist, or this store's recent orders), add as a new order (prefilled form, edit then save), ignore (deletes what we read)
+- [x] Other tabs show a one-line link to Review while emails wait
 
 **Phase D — events and history**
 - [ ] `purchase_events` table (email or user action, type, date, source email, before → after); shown on the purchase page

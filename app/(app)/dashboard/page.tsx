@@ -15,28 +15,34 @@ import {
   DASHBOARD_TAB_LABELS,
   DASHBOARD_TABS,
   bucketPurchases,
-  type DashboardTab,
 } from "@/lib/purchases/buckets";
-import {
-  listUnreadableEmails,
-  type UnreadableEmail,
-} from "@/lib/ingest/queries";
+import { listReviewEmails } from "@/lib/ingest/review";
+import { ReviewList } from "@/components/review/review-list";
 import { listPurchaseSummaries } from "@/lib/purchases/service";
 import { getCurrentUser } from "@/lib/session";
 import { ensureForwardingAddress } from "@/lib/users";
-import type { EmailReviewReason } from "@/lib/db/schema";
 import { formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
-const EMPTY: Record<DashboardTab, string> = {
+/** Purchase tabs, then Review (emails, not purchases). */
+const TABS = [...DASHBOARD_TABS, "review"] as const;
+type Tab = (typeof TABS)[number];
+const TAB_LABELS: Record<Tab, string> = {
+  ...DASHBOARD_TAB_LABELS,
+  review: "Review",
+};
+
+const EMPTY: Record<Tab, string> = {
   orders:
     "Nothing on its way. Orders show up here until they're delivered — forward the order email or add it by hand.",
   delivered: "Delivered orders show up here while you can still return them.",
   returns:
     "No returns or refunds under way. Start a return from a delivered order and track it until the money is back.",
   history: "Kept, refunded and cancelled orders will show up here.",
+  review:
+    "Nothing to review. Emails we can't match to an order safely show up here.",
 };
 
 export default function DashboardPage({
@@ -70,13 +76,13 @@ async function DashboardContent({
     searchParams,
     getCurrentUser(),
   ]);
-  const [purchases, unreadable] = await Promise.all([
+  const [purchases, reviewEmails] = await Promise.all([
     listPurchaseSummaries(user),
-    listUnreadableEmails(user.id),
+    listReviewEmails(user),
   ]);
   const today = todayInTimeZone(user.timezone);
 
-  if (purchases.length === 0 && unreadable.length === 0) {
+  if (purchases.length === 0 && reviewEmails.length === 0) {
     return (
       <>
         {deleted ? <DeletedNotice /> : null}
@@ -109,12 +115,11 @@ async function DashboardContent({
   }
 
   const buckets = bucketPurchases(purchases, today);
-  const count = (t: DashboardTab) => buckets[t].length;
-  const requested = DASHBOARD_TABS.find((t) => t === rawTab);
+  const count = (t: Tab) =>
+    t === "review" ? reviewEmails.length : buckets[t].length;
+  const requested = TABS.find((t) => t === rawTab);
   // Default to the first tab with something in it.
-  const tab: DashboardTab =
-    requested ?? DASHBOARD_TABS.find((t) => count(t) > 0) ?? "orders";
-  const list = buckets[tab];
+  const tab: Tab = requested ?? TABS.find((t) => count(t) > 0) ?? "orders";
   const refundPending = buckets.returns.reduce(
     (sum, p) => sum + p.refundPending,
     0,
@@ -126,7 +131,7 @@ async function DashboardContent({
       {deleted ? <DeletedNotice /> : null}
       <nav aria-label="Purchase lists" className="-mx-5 overflow-x-auto px-5">
         <ul className="flex gap-1 border-b">
-          {DASHBOARD_TABS.map((t) => (
+          {TABS.map((t) => (
             <li key={t}>
               <Link
                 href={`/dashboard?tab=${t}`}
@@ -138,7 +143,7 @@ async function DashboardContent({
                     : "border-transparent text-muted-foreground hover:text-foreground",
                 )}
               >
-                {DASHBOARD_TAB_LABELS[t]}
+                {TAB_LABELS[t]}
                 <span className="rounded-full bg-muted px-1.5 text-xs tabular-nums">
                   {count(t)}
                 </span>
@@ -148,7 +153,18 @@ async function DashboardContent({
         </ul>
       </nav>
 
-      {unreadable.length ? <UnreadableEmails emails={unreadable} /> : null}
+      {tab !== "review" && reviewEmails.length ? (
+        <Link
+          href="/dashboard?tab=review"
+          data-testid="review-banner"
+          className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+        >
+          {reviewEmails.length === 1
+            ? "1 email needs you: we couldn't match it to an order."
+            : `${reviewEmails.length} emails need you: we couldn't match them to an order.`}{" "}
+          <span className="font-medium underline">Review</span>
+        </Link>
+      ) : null}
 
       {tab === "returns" && refundPending > 0 ? (
         <p
@@ -162,9 +178,17 @@ async function DashboardContent({
         </p>
       ) : null}
 
-      {list.length ? (
-        <ul className="grid gap-3" aria-label={DASHBOARD_TAB_LABELS[tab]}>
-          {list.map((p) => (
+      {tab === "review" ? (
+        reviewEmails.length ? (
+          <ReviewList emails={reviewEmails} />
+        ) : (
+          <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
+            {EMPTY.review}
+          </p>
+        )
+      ) : buckets[tab].length ? (
+        <ul className="grid gap-3" aria-label={TAB_LABELS[tab]}>
+          {buckets[tab].map((p) => (
             <PurchaseCard key={p.id} purchase={p} today={today} tab={tab} />
           ))}
         </ul>
@@ -174,46 +198,6 @@ async function DashboardContent({
         </p>
       )}
     </>
-  );
-}
-
-const UNREADABLE_REASON: Record<EmailReviewReason, string> = {
-  unmatched_order: "It's about an order we don't have yet.",
-  ambiguous_order_match: "It could belong to more than one order.",
-  insufficient_order_identity: "We couldn't tell which order it's about.",
-  critical_extraction_failure: "We couldn't read this email.",
-};
-
-function UnreadableEmails({ emails }: { emails: UnreadableEmail[] }) {
-  return (
-    <section
-      aria-labelledby="unreadable"
-      className="grid gap-2 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
-    >
-      <h2 id="unreadable" className="font-medium">
-        Emails we couldn&apos;t read
-      </h2>
-      <ul className="grid gap-1" data-testid="unreadable-emails">
-        {emails.map((e) => (
-          <li key={e.id}>
-            From {e.fromDomain ?? "unknown sender"}, received{" "}
-            {e.receivedAt.toISOString().slice(0, 10)}.{" "}
-            {e.reviewReason
-              ? UNREADABLE_REASON[e.reviewReason]
-              : "We couldn't read this email."}
-          </li>
-        ))}
-      </ul>
-      <Link
-        href="/add"
-        className={buttonVariants({
-          size: "sm",
-          className: "justify-self-start",
-        })}
-      >
-        Add the details by hand
-      </Link>
-    </section>
   );
 }
 

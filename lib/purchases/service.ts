@@ -198,8 +198,8 @@ function boundsErrors(
 export async function createManualPurchase(
   user: CurrentUser,
   input: PurchaseInput,
-  /** A reviewed receipt/screenshot draft records where it came from. */
-  opts: { source?: "manual" | "receipt_image" | "receipt_pdf" } = {},
+  /** A reviewed receipt/screenshot draft or email records where it came from. */
+  opts: { source?: "manual" | "receipt_image" | "receipt_pdf" | "email" } = {},
 ): Promise<WriteResult> {
   const today = todayInTimeZone(user.timezone);
   const bounds = boundsErrors(input, today);

@@ -28,6 +28,7 @@ export const config = {
     "/settings/:path*",
     "/onboarding/:path*",
     "/purchases/:path*",
+    "/review/:path*",
     "/dev/:path*",
   ],
 };

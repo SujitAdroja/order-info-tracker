@@ -447,6 +447,22 @@ Migration `drizzle/0007_email_review.sql`: `inbound_emails.review_data` (encrypt
 
 Tests: `tests/unit/ingest-merge-llm.test.ts` (unmatched, insufficient identity, normal sequence never reviewed, `pickMatch` duplicate/ambiguous/in-transit/different number), `tests/e2e/inbound.spec.ts` (unmatched cancellation → Review with data kept and raw gone; a known order's emails all `parsed`).
 
-Outstanding: Phase C (Review tab with actions), Phase D (event history); production migration 0007 before the deploy.
+Deployed 2026-11-30 (`44d31ba`, migration 0007 applied to production).
+
+## Lifecycle refactor, Phase C: the Review tab ✅ (2026-11-30)
+
+No migration. Review is the fifth dashboard tab and lists emails, not purchases.
+
+| Item                                                                                                                            | Where                                                                                     |
+| ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Review list: reason, store, subject, order number, date, amount, items (decrypted for the owner only)                           | `lib/ingest/review.ts` (`listReviewEmails`), `components/review/review-list.tsx`          |
+| "Add to this order": the ambiguous shortlist, or the same store's recent orders; applies the email through the same merge rules | `lib/ingest/review.ts` (`attachReviewEmail`), `lib/ingest/upsert.ts` (`targetPurchaseId`) |
+| "Add as new order": prefilled, editable form; saving links the email to the new purchase                                        | `app/(app)/review/[id]/page.tsx`, `components/review/email-draft-form.tsx`                |
+| "Ignore": leaves Review and deletes what we read                                                                                | `lib/ingest/review.ts` (`ignoreReviewEmail`), `app/actions/review.ts`                     |
+| A resolved email keeps no review data; one link to Review on the other tabs                                                     | `app/(app)/dashboard/page.tsx`                                                            |
+
+Tests: `tests/e2e/inbound.spec.ts` → "Review" (attach to the order you pick, add as new order with prefilled details, ignore); `tests/e2e/a11y.spec.ts` covers the Review tab.
+
+Outstanding: Phase D (event history).
 
 ## Next: Phase 7 — Launch

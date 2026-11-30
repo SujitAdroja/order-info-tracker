@@ -37,6 +37,7 @@ test("app pages have no WCAG A/AA violations", async ({ page }) => {
   for (const path of [
     "/dashboard",
     "/dashboard?tab=returns",
+    "/dashboard?tab=review",
     "/add",
     "/settings",
     "/onboarding",

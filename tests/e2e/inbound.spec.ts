@@ -111,7 +111,8 @@ test("forwarded order → review draft → delivered merges → cancelled; raw d
   const callout = page.getByTestId("review-callout");
   await expect(callout).toContainText("Please confirm these details");
   await expect(callout).toContainText("We couldn't find the item names.");
-  await expect(callout).toContainText("Automatic reading isn't available");
+  // Automatic reading being off isn't a gap in the order: not flagged.
+  await expect(callout).not.toContainText("Automatic reading");
   await expect(page.getByRole("article").getByText(orderId)).toBeVisible();
   await expect(page.getByRole("article").getByText(/₹1,299/)).toBeVisible();
   await expect(page.getByTestId("email-provenance")).toContainText(
@@ -152,7 +153,7 @@ test("forwarded order → review draft → delivered merges → cancelled; raw d
   const sql = db();
   try {
     const rows = await sql`
-      select raw_encrypted is null as raw_gone, subject_hash
+      select raw_encrypted is null as raw_gone, subject_hash, status
       from inbound_emails e
       join forwarding_addresses f on f.user_id = e.user_id
       where f.local_part = ${to.split("@")[0]}`;
@@ -160,6 +161,8 @@ test("forwarded order → review draft → delivered merges → cancelled; raw d
     for (const r of rows) {
       expect(r.raw_gone).toBe(true);
       expect(r.subject_hash).toMatch(/^[0-9a-f]{64}$/);
+      // A known order's emails never land in Review.
+      expect(r.status).toBe("parsed");
     }
   } finally {
     await sql.end();
@@ -214,4 +217,42 @@ test("'Looks right' clears email review flags", async ({ page, request }) => {
   await expect(page.getByRole("button", { name: "Looks right" })).toHaveCount(
     0,
   );
+});
+
+test("a cancellation for an order we don't have goes to Review, details kept", async ({
+  page,
+  request,
+}) => {
+  await signUp(page);
+  const to = await forwardingAddress(page);
+
+  await post(request, cancellation(to, `403-${Date.now()}-7`));
+  await eventually(page, "/dashboard", async () => {
+    await expect(page.getByTestId("unreadable-emails")).toContainText(
+      "It's about an order we don't have yet.",
+    );
+  });
+  // Not turned into a purchase on a guess.
+  await expect(page.getByTestId("purchase-card")).toHaveCount(0);
+
+  // The raw email is gone; what we read is kept (encrypted) for Review.
+  const sql = db();
+  try {
+    const rows = await sql`
+      select e.status, e.review_reason, e.raw_encrypted is null as raw_gone,
+             e.review_data is not null as has_data
+      from inbound_emails e
+      join forwarding_addresses f on f.user_id = e.user_id
+      where f.local_part = ${to.split("@")[0]}`;
+    expect(rows).toEqual([
+      {
+        status: "needs_review",
+        review_reason: "unmatched_order",
+        raw_gone: true,
+        has_data: true,
+      },
+    ]);
+  } finally {
+    await sql.end();
+  }
 });

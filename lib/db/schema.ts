@@ -56,6 +56,21 @@ export const INBOUND_STATUSES = [
   "ignored",
   "failed",
 ] as const;
+/**
+ * Why an email needs the user (only these; a known order with gaps is saved
+ * and its uncertain fields flagged instead).
+ */
+export const EMAIL_REVIEW_REASONS = [
+  /** A return/refund/cancel email for an order we don't have. */
+  "unmatched_order",
+  /** It fits more than one order; we never guess. */
+  "ambiguous_order_match",
+  /** No order number, items or amount to tell which order it is. */
+  "insufficient_order_identity",
+  /** Couldn't be read at all (images only, fetch or parse failure). */
+  "critical_extraction_failure",
+] as const;
+export type EmailReviewReason = (typeof EMAIL_REVIEW_REASONS)[number];
 export const RETURN_FROM = ["delivery", "order"] as const;
 
 export const PURCHASE_SOURCES = [
@@ -239,8 +254,14 @@ export const inboundEmails = pgTable(
     errorCode: text("error_code"),
     /** Set when the LLM fallback ran; counted for the Section 6.3 cost caps. */
     llmParsedAt: timestamp("llm_parsed_at", { withTimezone: true }),
-    /** Why the user must look at this email (e.g. image_only); shown on the dashboard. */
-    reviewReason: text("review_reason"),
+    /** Why the user must look at this email; shown under Review. */
+    reviewReason: text("review_reason", { enum: EMAIL_REVIEW_REASONS }),
+    /**
+     * What we read from the email (orders, store, candidate purchases),
+     * encrypted. Kept for Review after the raw email is deleted; cleared once
+     * the email is resolved or after 30 days.
+     */
+    reviewData: bytea("review_data"),
     purchaseId: uuid("purchase_id").references(() => purchases.id, {
       onDelete: "set null",
     }),
@@ -251,6 +272,10 @@ export const inboundEmails = pgTable(
   },
   (t) => [
     check("inbound_emails_status_check", inList("status", INBOUND_STATUSES)),
+    check(
+      "inbound_emails_review_reason_check",
+      sql`review_reason is null or ${inList("review_reason", EMAIL_REVIEW_REASONS)}`,
+    ),
     index("inbound_emails_user_id_idx").on(t.userId),
     index("inbound_emails_status_idx").on(t.status),
     index("inbound_emails_llm_parsed_at_idx")

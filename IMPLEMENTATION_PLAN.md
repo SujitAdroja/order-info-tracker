@@ -639,7 +639,7 @@ Goal: track every order from ordered → delivered → returned → refund recei
 Separate fulfilment, return status and the purchase decision; send only unidentifiable emails to Review.
 Tabs stay On the way · Delivered · Returns & refunds · History, plus **Review** (emails only) as a fifth tab.
 
-**Phase A — status split ✅**
+**Phase A — status split ✅** (deployed 2026-11-30)
 - [x] Decision (`item_status`: undecided/active, kept, returned, cancelled) separate from return status (`return_stage`)
 - [x] A return request isn't a return: an item counts as returned only once picked up or refunding (refund path); replacements never
 - [x] Return status adds `rejected` (store refused) and `cancelled` (user called it off before pickup); both put the item back in use
@@ -647,11 +647,11 @@ Tabs stay On the way · Delivered · Returns & refunds · History, plus **Review
 - [x] `order_date_estimated`: a missing order date uses the email's date, shown with "~", instead of a review reason
 - [x] Migration 0006 (additive; only re-maps rows created by the step-1 journey)
 
-**Phase B — review reasons and saved review data**
-- [ ] Reasons: `unmatched_order`, `ambiguous_order_match`, `insufficient_order_identity`, `critical_extraction_failure`; other gaps become per-field flags
-- [ ] Persist extracted data (encrypted) + reason before the raw email is deleted
-- [ ] Unmatched cancel/return/refund emails and ambiguous matches go to Review instead of being dropped or creating a new order
-- [ ] Test: a normal email sequence (confirmation → shipped → delivered → return → refund) never reaches Review
+**Phase B — review reasons and saved review data ✅**
+- [x] Reasons: `unmatched_order`, `ambiguous_order_match`, `insufficient_order_identity`, `critical_extraction_failure`; other gaps stay per-purchase flags (no items, low confidence, image-only) shown on the purchase, never in Review
+- [x] Persist extracted data (encrypted) + reason before the raw email is deleted; cleared after 30 days
+- [x] Unmatched cancel/return/refund emails and ambiguous matches go to Review instead of being dropped or creating a new order
+- [x] Test: a normal email sequence (confirmation → shipped → delivered → return → refund) never reaches Review
 
 **Phase C — Review tab and actions**
 - [ ] Fifth tab "Review" listing emails only; actions: add as new order, attach to an existing order, edit details, ignore

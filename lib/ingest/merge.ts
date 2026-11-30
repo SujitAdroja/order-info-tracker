@@ -1,5 +1,6 @@
 import type { ISODate } from "@/lib/dates";
 import type { ItemStatus } from "@/lib/deadlines/compute";
+import type { EmailReviewReason } from "@/lib/db/schema";
 import type { ParsedItem, ParsedOrder } from "@/lib/ingest/types";
 import { laterShippingStatus } from "@/lib/purchases/order-stage";
 import type {
@@ -79,7 +80,9 @@ export type PurchaseFields = {
 };
 
 export type MergePlan =
-  | { kind: "ignore"; reason: "not_a_purchase" | "unmatched_update" }
+  | { kind: "ignore"; reason: "not_a_purchase" }
+  /** Not safe to apply on our own: the user decides under Review. */
+  | { kind: "review"; reason: EmailReviewReason }
   | {
       kind: "create";
       fields: Required<
@@ -134,6 +137,94 @@ function sameMoney(a: string | null, b: number | null): boolean {
   return a !== null && b !== null && Math.abs(Number(a) - b) < 0.005;
 }
 
+/**
+ * Enough to recognise the order later: its number, its items, or its amount
+ * and date. Without any of these a new purchase would be a guess.
+ */
+export function hasOrderIdentity(order: ParsedOrder): boolean {
+  return (
+    Boolean(order.external_order_id) ||
+    order.items.length > 0 ||
+    (order.total_amount !== null && order.order_date !== null)
+  );
+}
+
+/** A purchase an email might belong to, as found by the store lookup. */
+export type MatchCandidate = {
+  id: string;
+  orderDate: ISODate;
+  totalAmount: string | null;
+  externalOrderId: string | null;
+  deliveryDate: ISODate | null;
+  deliveryDateEstimated: boolean;
+  items: { name: string }[];
+};
+
+export type MatchResult =
+  | { kind: "match"; id: string }
+  | { kind: "ambiguous"; ids: string[] }
+  | { kind: "none" };
+
+/**
+ * Which order an email belongs to, among the same store's purchases (the
+ * caller has already tried the order number). Secondary signals only; when
+ * two or more fit equally, it's ambiguous and never merged automatically.
+ */
+export function pickMatch(
+  order: ParsedOrder,
+  candidates: MatchCandidate[],
+  diffDays: (a: ISODate, b: ISODate) => number,
+): MatchResult {
+  const decide = (fits: MatchCandidate[]): MatchResult =>
+    fits.length === 1
+      ? { kind: "match", id: fits[0].id }
+      : { kind: "ambiguous", ids: fits.map((c) => c.id) };
+
+  // Same date (±1 day) and total: the same order sent again.
+  if (
+    !order.external_order_id &&
+    order.order_date &&
+    order.total_amount !== null
+  ) {
+    const same = candidates.filter((c) => looselyMatches(c, order, diffDays));
+    if (same.length) return decide(same);
+  }
+
+  // A status email naming the item: the order with that item. An order we
+  // know by a *different* number is a different order.
+  if (!STATUS_TYPES.has(order.email_type) || !order.items.length) {
+    return { kind: "none" };
+  }
+  const sameItem = candidates.filter(
+    (c) =>
+      !(order.external_order_id && c.externalOrderId) &&
+      c.items.some((i) =>
+        order.items.some((o) => itemNamesMatch(i.name, o.name)),
+      ),
+  );
+  if (sameItem.length <= 1) {
+    return sameItem.length ? decide(sameItem) : { kind: "none" };
+  }
+  // Several orders of the same item: a shipping update fits the one still
+  // on its way, if exactly one is.
+  if (order.email_type === "shipped" || order.email_type === "delivered") {
+    const inTransit = sameItem.filter(
+      (c) => c.deliveryDate === null || c.deliveryDateEstimated,
+    );
+    if (inTransit.length === 1) return decide(inTransit);
+  }
+  return decide(sameItem);
+}
+
+/** Emails that change an existing order rather than describe a new one. */
+const STATUS_TYPES = new Set([
+  "shipped",
+  "delivered",
+  "cancelled",
+  "refund",
+  "return_initiated",
+]);
+
 /** Dedupe without an order id: same store, order date ±1 day, same total. */
 export function looselyMatches(
   existing: { orderDate: ISODate; totalAmount: string | null },
@@ -179,9 +270,13 @@ export function planMerge(
     return { kind: "ignore", reason: "not_a_purchase" };
   }
   if (!existing) {
-    // A cancellation/refund for an order we never saw has nothing to update.
+    // A cancellation/refund for an order we never saw: the user says which.
     if (UPDATE_TYPES.has(order.email_type)) {
-      return { kind: "ignore", reason: "unmatched_update" };
+      return { kind: "review", reason: "unmatched_order" };
+    }
+    // Too little to tell what order this is: don't invent one.
+    if (!hasOrderIdentity(order)) {
+      return { kind: "review", reason: "insufficient_order_identity" };
     }
     return planCreate(order, ctx);
   }

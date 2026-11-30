@@ -1,16 +1,16 @@
 import "server-only";
-import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
-import { inboundEmails } from "@/lib/db/schema";
+import { inboundEmails, type EmailReviewReason } from "@/lib/db/schema";
 
 export type UnreadableEmail = {
   id: string;
   fromDomain: string | null;
   receivedAt: Date;
-  reviewReason: string | null;
+  reviewReason: EmailReviewReason | null;
 };
 
-/** EC-ING-09/17: emails we couldn't turn into a purchase (last 30 days). */
+/** Emails waiting for the user under Review (last 30 days). */
 export async function listUnreadableEmails(
   userId: string,
 ): Promise<UnreadableEmail[]> {
@@ -26,7 +26,6 @@ export async function listUnreadableEmails(
       and(
         eq(inboundEmails.userId, userId),
         eq(inboundEmails.status, "needs_review"),
-        isNull(inboundEmails.purchaseId),
         gt(inboundEmails.receivedAt, sql`now() - interval '30 days'`),
       ),
     )

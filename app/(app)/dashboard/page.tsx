@@ -24,6 +24,7 @@ import {
 import { listPurchaseSummaries } from "@/lib/purchases/service";
 import { getCurrentUser } from "@/lib/session";
 import { ensureForwardingAddress } from "@/lib/users";
+import type { EmailReviewReason } from "@/lib/db/schema";
 import { formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -176,9 +177,11 @@ async function DashboardContent({
   );
 }
 
-const UNREADABLE_REASON: Record<string, string> = {
-  processing_failed: "We couldn't read this email.",
-  image_only: "The details were in images.",
+const UNREADABLE_REASON: Record<EmailReviewReason, string> = {
+  unmatched_order: "It's about an order we don't have yet.",
+  ambiguous_order_match: "It could belong to more than one order.",
+  insufficient_order_identity: "We couldn't tell which order it's about.",
+  critical_extraction_failure: "We couldn't read this email.",
 };
 
 function UnreadableEmails({ emails }: { emails: UnreadableEmail[] }) {
@@ -195,8 +198,9 @@ function UnreadableEmails({ emails }: { emails: UnreadableEmail[] }) {
           <li key={e.id}>
             From {e.fromDomain ?? "unknown sender"}, received{" "}
             {e.receivedAt.toISOString().slice(0, 10)}.{" "}
-            {UNREADABLE_REASON[e.reviewReason ?? ""] ??
-              "We couldn't read this email."}
+            {e.reviewReason
+              ? UNREADABLE_REASON[e.reviewReason]
+              : "We couldn't read this email."}
           </li>
         ))}
       </ul>

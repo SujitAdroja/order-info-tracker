@@ -430,6 +430,23 @@ Spec name mapping: `returned_to_seller` = `picked_up`, `refund_initiated` = `ref
 
 Tests: `tests/unit/journey.test.ts` (request ≠ returned, refund started ≠ refunded, cancel/reject), `tests/unit/deadlines.test.ts` (returns under way, partial return), `tests/unit/ingest-merge-llm.test.ts` (estimated order date, return after rejection), `tests/e2e/journey.spec.ts` (call off / rejected).
 
-Outstanding: Phases B–D (see the plan); production migration 0006 needs approval before the deploy.
+Deployed 2026-11-30 (`8916b41`, migration 0006 applied to production).
+
+## Lifecycle refactor, Phase B: Review only for emails we can't place ✅ (2026-11-30)
+
+Migration `drizzle/0007_email_review.sql`: `inbound_emails.review_data` (encrypted), a check on the four review reasons. Data: emails that already made a purchase leave Review; older reasons (`processing_failed`, …) become `critical_extraction_failure`; purchases drop the non-critical flags (`llm_unavailable`, `llm_cap_reached`, `unknown_return_window`, `missing_order_date`).
+
+| Rule                                                                                                          | Where                                                                      |
+| ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Unmatched cancel/return/refund email → Review `unmatched_order` (was silently ignored)                        | `lib/ingest/merge.ts` (`planMerge`)                                        |
+| No order number, items, or amount + date → Review `insufficient_order_identity` (was an empty "Order from X") | `lib/ingest/merge.ts` (`hasOrderIdentity`)                                 |
+| Several orders fit → Review `ambiguous_order_match` with the candidates (was a new order or dropped)          | `lib/ingest/merge.ts` (`pickMatch`), `lib/ingest/upsert.ts`                |
+| Unreadable (images only, fetch/parse failure) → `critical_extraction_failure`                                 | `lib/ingest/process.ts`, `lib/cleanup.ts`                                  |
+| What we read is saved encrypted before the raw email is deleted; dropped after 30 days                        | `lib/ingest/process.ts` (`ReviewData`, `readReviewData`), `lib/cleanup.ts` |
+| Automatic reading off/capped no longer flags the purchase                                                     | `lib/ingest/process.ts`                                                    |
+
+Tests: `tests/unit/ingest-merge-llm.test.ts` (unmatched, insufficient identity, normal sequence never reviewed, `pickMatch` duplicate/ambiguous/in-transit/different number), `tests/e2e/inbound.spec.ts` (unmatched cancellation → Review with data kept and raw gone; a known order's emails all `parsed`).
+
+Outstanding: Phase C (Review tab with actions), Phase D (event history); production migration 0007 before the deploy.
 
 ## Next: Phase 7 — Launch

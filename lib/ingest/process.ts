@@ -1,9 +1,9 @@
 import "server-only";
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
-import { inboundEmails, users } from "@/lib/db/schema";
+import { inboundEmails, users, type EmailReviewReason } from "@/lib/db/schema";
 import { addDaysISO, todayInTimeZone, type ISODate } from "@/lib/dates";
-import { decrypt } from "@/lib/crypto";
+import { decrypt, encrypt } from "@/lib/crypto";
 import { env, llmEnabled } from "@/lib/env";
 import { classifyEmail, isOutForDelivery } from "@/lib/ingest/classify";
 import { genericExtract } from "@/lib/ingest/generic-extract";
@@ -23,7 +23,7 @@ import {
   llmExtract,
   type ModelCall,
 } from "@/lib/ingest/llm";
-import { LOW_CONFIDENCE, type ReviewReason } from "@/lib/ingest/merge";
+import type { ReviewReason } from "@/lib/ingest/merge";
 
 /** "Refund credited / completed / received" — the money arrived, not just started. */
 function isRefundCompleted(subject: string, body: string): boolean {
@@ -58,6 +58,34 @@ import { notifyUser } from "@/lib/notify";
 export const MAX_ATTEMPTS = 4; // first try + 3 retries (EC-ING-17)
 export const GMAIL_CODE_TTL_DAYS = 7;
 
+/** What Review needs from an email once its raw content is deleted. */
+export type ReviewData = {
+  storeId: string | null;
+  storeName: string;
+  fromDomain: string | null;
+  subject: string;
+  emailDate: ISODate | null;
+  reviews: {
+    reason: EmailReviewReason;
+    /** Purchases it might belong to (ambiguous matches). */
+    candidates: string[];
+    order: ParsedOrder;
+  }[];
+};
+
+/** Reads an email's saved review data (null if none or unreadable). */
+export function readReviewData(
+  payload: Buffer | null,
+  key: string,
+): ReviewData | null {
+  if (!payload) return null;
+  try {
+    return JSON.parse(decrypt(payload, key).toString("utf8")) as ReviewData;
+  } catch {
+    return null;
+  }
+}
+
 class RetryableError extends Error {
   constructor(public code: string) {
     super(code);
@@ -68,7 +96,9 @@ type Finish = {
   status: "parsed" | "needs_review" | "ignored";
   emailType: string | null;
   errorCode?: string | null;
-  reviewReason?: string | null;
+  reviewReason?: EmailReviewReason | null;
+  /** Encrypted ReviewData, kept for Review after the raw email is gone. */
+  reviewData?: Buffer | null;
   purchaseId?: string | null;
   fromDomain?: string | null;
 };
@@ -81,6 +111,7 @@ async function finish(id: string, f: Finish) {
       emailType: f.emailType,
       errorCode: f.errorCode ?? null,
       reviewReason: f.reviewReason ?? null,
+      reviewData: f.reviewData ?? null,
       purchaseId: f.purchaseId ?? null,
       ...(f.fromDomain ? { fromDomain: f.fromDomain } : {}),
       rawEncrypted: null, // Section 6.2 step 10: raw content gone after processing
@@ -204,7 +235,7 @@ export async function processInboundEmail(
         status: "needs_review",
         emailType: row.emailType,
         errorCode: "raw_unavailable",
-        reviewReason: "processing_failed",
+        reviewReason: "critical_extraction_failure",
       });
       return;
     }
@@ -231,7 +262,7 @@ export async function processInboundEmail(
             status: "needs_review",
             emailType: row.emailType,
             errorCode: error.code,
-            reviewReason: "processing_failed",
+            reviewReason: "critical_extraction_failure",
           });
           return;
         }
@@ -349,6 +380,7 @@ export async function processInboundEmail(
     let orders: ParsedOrder[] = [];
     let source: ParseSource = "generic";
     const extraReasons: ReviewReason[] = imageOnly ? ["image_only"] : [];
+    let llmCapReached = false;
 
     const template = findTemplate(
       store?.slug ?? null,
@@ -371,12 +403,12 @@ export async function processInboundEmail(
           : llmEnabled()
             ? anthropicModelCall(e.ANTHROPIC_API_KEY!, e.LLM_PARSE_MODEL)
             : null;
-      if (!call) {
-        extraReasons.push("llm_unavailable");
-      } else if (!(await reserveLlmParse(id, user.id))) {
-        extraReasons.push("llm_cap_reached");
+      // Automatic reading being off or capped isn't a problem with the order:
+      // the generic reader runs instead, and only real gaps get flagged.
+      if (call && !(await reserveLlmParse(id, user.id))) {
+        llmCapReached = true;
         await notifyLlmCapOnce(user.id);
-      } else {
+      } else if (call) {
         const result = await llmExtract(
           {
             text: redact(body, original.fromDomain),
@@ -391,8 +423,6 @@ export async function processInboundEmail(
           source = "llm";
         } else if (result.retryable) {
           throw new RetryableError(result.error); // EC-ING-17
-        } else {
-          extraReasons.push("llm_unavailable");
         }
       }
     }
@@ -433,12 +463,6 @@ export async function processInboundEmail(
           subject: original.subject,
         }),
       ];
-      // A complete read (order number, date and items) doesn't need the
-      // "automatic reading isn't available" review just because the LLM is off.
-      if (orders[0].confidence >= LOW_CONFIDENCE) {
-        const i = extraReasons.indexOf("llm_unavailable");
-        if (i !== -1) extraReasons.splice(i, 1);
-      }
     }
 
     // Steps 7–9: validate, upsert, recompute.
@@ -451,8 +475,8 @@ export async function processInboundEmail(
 
     let firstPurchaseId: string | null = null;
     let anyApplied = false;
-    let anyReview = false;
     let lastIgnoreReason = "not_a_purchase";
+    const reviews: ReviewData["reviews"] = [];
     for (const parsed of orders.filter(
       (o) => o.email_type !== "other" || o.items.length,
     )) {
@@ -488,8 +512,19 @@ export async function processInboundEmail(
         lastIgnoreReason = result.reason;
         continue;
       }
+      if (result.outcome === "review") {
+        reviews.push({
+          // Unidentifiable because we couldn't read it: say so.
+          reason:
+            imageOnly && result.reason === "insufficient_order_identity"
+              ? "critical_extraction_failure"
+              : result.reason,
+          candidates: result.candidates,
+          order,
+        });
+        continue;
+      }
       anyApplied = true;
-      anyReview ||= result.needsReview;
       firstPurchaseId ??= result.purchaseId;
     }
 
@@ -503,15 +538,34 @@ export async function processInboundEmail(
       });
     }
 
+    // Only what we can't place safely goes to Review, with what we read
+    // saved (encrypted) so it outlives the raw email.
+    const review = reviews[0];
+    const reviewData: ReviewData | null = review
+      ? {
+          storeId: store?.id ?? null,
+          storeName,
+          fromDomain: original.fromDomain,
+          subject: original.subject,
+          emailDate: original.date,
+          reviews,
+        }
+      : null;
+
     await finish(id, {
-      status: !anyApplied ? "ignored" : anyReview ? "needs_review" : "parsed",
+      status: review ? "needs_review" : anyApplied ? "parsed" : "ignored",
       emailType: orders[0]?.email_type ?? emailType,
       // Recorded so the daily-limit notice goes out once per day.
-      errorCode: anyApplied
-        ? extraReasons.includes("llm_cap_reached")
-          ? "llm_cap_reached"
-          : null
-        : lastIgnoreReason,
+      errorCode:
+        anyApplied || review
+          ? llmCapReached
+            ? "llm_cap_reached"
+            : null
+          : lastIgnoreReason,
+      reviewReason: review?.reason ?? null,
+      reviewData: reviewData
+        ? encrypt(JSON.stringify(reviewData), e.DATA_ENCRYPTION_KEY)
+        : null,
       purchaseId: firstPurchaseId,
       fromDomain: original.fromDomain,
     });
@@ -531,7 +585,7 @@ export async function processInboundEmail(
           ? {
               status: "needs_review",
               errorCode: code,
-              reviewReason: "processing_failed",
+              reviewReason: "critical_extraction_failure",
               rawEncrypted: null,
               processedAt: new Date(),
             }

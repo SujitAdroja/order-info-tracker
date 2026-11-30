@@ -12,6 +12,7 @@ import {
 import {
   itemNamesMatch,
   looselyMatches,
+  pickMatch,
   planMerge,
   type ExistingPurchase,
 } from "@/lib/ingest/merge";
@@ -177,11 +178,50 @@ describe("planMerge (Section 6.4)", () => {
     });
   });
 
-  it("cancellation for an unknown order is ignored", () => {
-    expect(planMerge(null, order({ email_type: "cancelled" }), ctx)).toEqual({
-      kind: "ignore",
-      reason: "unmatched_update",
+  it("a return, refund or cancel email for an unknown order goes to Review", () => {
+    for (const email_type of [
+      "cancelled",
+      "refund",
+      "return_initiated",
+    ] as const) {
+      expect(planMerge(null, order({ email_type }), ctx)).toEqual({
+        kind: "review",
+        reason: "unmatched_order",
+      });
+    }
+  });
+
+  it("an email we can't tie to any order goes to Review, not a new purchase", () => {
+    const anonymous = order({
+      email_type: "shipped",
+      external_order_id: null,
+      items: [],
+      total_amount: null,
     });
+    expect(planMerge(null, anonymous, ctx)).toEqual({
+      kind: "review",
+      reason: "insufficient_order_identity",
+    });
+    // Any one of number, items, or amount + date is enough to save it.
+    expect(
+      planMerge(null, { ...anonymous, external_order_id: "403-9" }, ctx).kind,
+    ).toBe("create");
+    expect(planMerge(null, { ...anonymous, total_amount: 499 }, ctx).kind).toBe(
+      "create",
+    );
+  });
+
+  it("a normal email sequence never needs Review", () => {
+    const steps = [
+      order({ email_type: "shipped" }),
+      order({ email_type: "delivered", delivery_date: "2026-03-05" }),
+      order({ email_type: "return_initiated" }),
+      order({ email_type: "refund" }),
+    ];
+    expect(planMerge(null, order(), ctx).kind).toBe("create");
+    for (const o of steps) {
+      expect(planMerge(existing(), o, ctx).kind).toBe("update");
+    }
   });
 
   it("non-purchase emails are ignored (EC-ING-10)", () => {
@@ -638,5 +678,83 @@ describe("order tracking from emails", () => {
       kind: "create",
       fields: { shippingStatus: "shipped" },
     });
+  });
+});
+
+describe("pickMatch: secondary signals, never a guess", () => {
+  const candidate = (
+    id: string,
+    over: Partial<Parameters<typeof pickMatch>[1][number]> = {},
+  ) => ({
+    id,
+    orderDate: "2026-03-01",
+    totalAmount: "1299.00",
+    externalOrderId: null,
+    deliveryDate: "2026-03-04",
+    deliveryDateEstimated: false,
+    items: [{ name: "Boat Airdopes 141" }],
+    ...over,
+  });
+
+  it("the same confirmation forwarded again matches its order", () => {
+    const again = order({ external_order_id: null });
+    expect(pickMatch(again, [candidate("a")], diffDaysISO)).toEqual({
+      kind: "match",
+      id: "a",
+    });
+  });
+
+  it("two orders with the same date and total are ambiguous", () => {
+    const again = order({ external_order_id: null });
+    expect(
+      pickMatch(again, [candidate("a"), candidate("b")], diffDaysISO),
+    ).toEqual({ kind: "ambiguous", ids: ["a", "b"] });
+  });
+
+  it("a refund naming an item two delivered orders share is ambiguous", () => {
+    const refund = order({
+      email_type: "refund",
+      external_order_id: null,
+      order_date: null,
+    });
+    expect(
+      pickMatch(
+        refund,
+        [candidate("a"), candidate("b", { orderDate: "2026-02-01" })],
+        diffDaysISO,
+      ),
+    ).toEqual({ kind: "ambiguous", ids: ["a", "b"] });
+  });
+
+  it("a shipping update fits the one order of that item still on its way", () => {
+    const shipped = order({
+      email_type: "shipped",
+      external_order_id: null,
+      order_date: null,
+    });
+    expect(
+      pickMatch(
+        shipped,
+        [
+          candidate("old"),
+          candidate("new", { deliveryDate: null, orderDate: "2026-03-20" }),
+        ],
+        diffDaysISO,
+      ),
+    ).toEqual({ kind: "match", id: "new" });
+  });
+
+  it("an order known by a different number is a different order", () => {
+    const shipped = order({
+      email_type: "shipped",
+      external_order_id: "403-2",
+    });
+    expect(
+      pickMatch(
+        shipped,
+        [candidate("a", { externalOrderId: "403-1" })],
+        diffDaysISO,
+      ),
+    ).toEqual({ kind: "none" });
   });
 });

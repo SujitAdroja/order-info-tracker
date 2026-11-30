@@ -8,6 +8,7 @@ import { purgeOldRateLimits } from "@/lib/rate-limit";
 /**
  * Daily cleanup (Section 4 `/api/cron/cleanup`):
  * - EC-ACC-07: hard-delete raw email content older than 24h, whatever its status.
+ * - Emails waiting in Review for 30 days: their saved review data is deleted.
  * - Expire Gmail verification codes after 7 days.
  * - Drop expired rate-limit windows (EC-SEC-04).
  * - Section 8 status auto-update + store-policy changes: recompute every
@@ -22,7 +23,7 @@ export async function runDailyCleanup() {
       rawEncrypted: null,
       // Anything still unprocessed can't be processed now.
       status: sql`case when ${inboundEmails.status} in ('pending','processing','failed') then 'needs_review' else ${inboundEmails.status} end`,
-      reviewReason: sql`case when ${inboundEmails.status} in ('pending','processing','failed') then 'processing_failed' else ${inboundEmails.reviewReason} end`,
+      reviewReason: sql`case when ${inboundEmails.status} in ('pending','processing','failed') then 'critical_extraction_failure' else ${inboundEmails.reviewReason} end`,
     })
     .where(
       and(
@@ -31,6 +32,17 @@ export async function runDailyCleanup() {
       ),
     )
     .returning({ id: inboundEmails.id });
+
+  // Review data is kept for 30 days, then the email drops out of Review.
+  await db
+    .update(inboundEmails)
+    .set({ reviewData: null, status: "ignored", errorCode: "review_expired" })
+    .where(
+      and(
+        eq(inboundEmails.status, "needs_review"),
+        lt(inboundEmails.receivedAt, sql`now() - interval '30 days'`),
+      ),
+    );
 
   await db
     .update(users)

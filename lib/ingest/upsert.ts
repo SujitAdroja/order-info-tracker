@@ -1,11 +1,14 @@
 import "server-only";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db";
-import { purchaseItems, purchases } from "@/lib/db/schema";
+import {
+  purchaseItems,
+  purchases,
+  type EmailReviewReason,
+} from "@/lib/db/schema";
 import { diffDaysISO, type ISODate } from "@/lib/dates";
 import {
-  itemNamesMatch,
-  looselyMatches,
+  pickMatch,
   planMerge,
   type ExistingPurchase,
   type ReviewReason,
@@ -19,7 +22,9 @@ export type StoreRef = { id: string; name: string } | null;
 
 export type ApplyResult =
   | { outcome: "created" | "updated"; purchaseId: string; needsReview: boolean }
-  | { outcome: "ignored"; reason: string };
+  | { outcome: "ignored"; reason: string }
+  /** The user decides (Review): what we read, and the orders it might be. */
+  | { outcome: "review"; reason: EmailReviewReason; candidates: string[] };
 
 /** Store key per 6.4: store_id, or the normalized store name when unknown. */
 function storeCondition(store: StoreRef, storeName: string) {
@@ -31,6 +36,11 @@ function storeCondition(store: StoreRef, storeName: string) {
       );
 }
 
+/**
+ * The purchase this email belongs to: the same store's order with the same
+ * number first; otherwise secondary signals (lib/ingest/merge.ts pickMatch),
+ * which may find several, and then it's ambiguous.
+ */
 async function findExisting(
   tx: Tx,
   userId: string,
@@ -50,54 +60,31 @@ async function findExisting(
       where: and(base, eq(purchases.externalOrderId, order.external_order_id)),
       with: withItems,
     });
-    if (byId) return byId;
-  } else if (order.order_date && order.total_amount !== null) {
-    // No order id: same store, order date ±1 day, same total.
-    const candidates = await tx.query.purchases.findMany({
-      where: and(
-        base,
-        sql`${purchases.orderDate} between (${order.order_date}::date - 1) and (${order.order_date}::date + 1)`,
-      ),
-      with: withItems,
-      limit: 10,
-    });
-    const loose = candidates.find((c) => looselyMatches(c, order, diffDaysISO));
-    if (loose) return loose;
+    if (byId) return { kind: "match" as const, row: byId };
   }
 
-  // A shipping/delivery/cancel/return email we couldn't tie to an order by
-  // number: the same store's recent order with the same item (an order we
-  // know by a *different* number is a different order).
-  if (!STATUS_TYPES.has(order.email_type) || !order.items.length) return null;
+  // Recent orders from this store (by order date for a re-sent confirmation,
+  // by creation for status updates).
   const recent = await tx.query.purchases.findMany({
-    where: and(base, sql`${purchases.createdAt} > now() - interval '120 days'`),
+    where: and(
+      base,
+      order.order_date
+        ? sql`(${purchases.orderDate} between (${order.order_date}::date - 1) and (${order.order_date}::date + 1) or ${purchases.createdAt} > now() - interval '120 days')`
+        : sql`${purchases.createdAt} > now() - interval '120 days'`,
+    ),
     with: withItems,
     orderBy: (p, { desc }) => desc(p.createdAt),
     limit: 25,
   });
-  const sameItem = recent.filter(
-    (c) =>
-      !(order.external_order_id && c.externalOrderId) &&
-      c.items.some((i) =>
-        order.items.some((o) => itemNamesMatch(i.name, o.name)),
-      ),
-  );
-  if (sameItem.length <= 1) return sameItem[0] ?? null;
-  // Several orders of the same item: only the one still on its way.
-  const inTransit = sameItem.filter(
-    (c) => c.deliveryDate === null || c.deliveryDateEstimated,
-  );
-  return inTransit.length === 1 ? inTransit[0] : null;
+  const result = pickMatch(order, recent, diffDaysISO);
+  if (result.kind === "match") {
+    return {
+      kind: "match" as const,
+      row: recent.find((r) => r.id === result.id)!,
+    };
+  }
+  return result;
 }
-
-/** Emails that change an existing order rather than describe a new one. */
-const STATUS_TYPES = new Set([
-  "shipped",
-  "delivered",
-  "cancelled",
-  "refund",
-  "return_initiated",
-]);
 
 export async function applyOrder(
   db: Db,
@@ -118,13 +105,21 @@ export async function applyOrder(
 ): Promise<ApplyResult> {
   return db.transaction(async (tx) => {
     const { order } = args;
-    const existingRow = await findExisting(
+    const found = await findExisting(
       tx,
       args.userId,
       args.store,
       args.storeName,
       order,
     );
+    if (found.kind === "ambiguous") {
+      return {
+        outcome: "review",
+        reason: "ambiguous_order_match",
+        candidates: found.ids,
+      };
+    }
+    const existingRow = found.kind === "match" ? found.row : null;
     const existing: ExistingPurchase | null = existingRow
       ? {
           status: existingRow.status,
@@ -151,6 +146,8 @@ export async function applyOrder(
     });
     if (plan.kind === "ignore")
       return { outcome: "ignored", reason: plan.reason };
+    if (plan.kind === "review")
+      return { outcome: "review", reason: plan.reason, candidates: [] };
 
     const itemRows = (purchaseId: string, items: ParsedOrder["items"]) =>
       items.map((i) => ({

@@ -414,4 +414,22 @@ Track each item from delivery to the money back. Migration `drizzle/0005_order_j
 
 Next: step 2 (read return/pickup/refund emails — needs real samples), step 3 (late-refund follow-ups, monthly summary).
 
+## Lifecycle refactor, Phase A: decision vs return status ✅ (2026-11-30)
+
+Migration `drizzle/0006_return_decisions.sql`: adds `purchase_items.return_closed_on`, `purchases.order_date_estimated`, allows return stages `rejected` and `cancelled`. Data changes touch only rows created by the step-1 journey (items still with the user go back to undecided); older returned/kept/expired rows are left as they were. Orders previously flagged `missing_order_date` are marked as estimated.
+
+| Item                                                                                        | Where                                                                         |
+| ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Decision follows the return: "returned" only once picked up / refunding (refund path)       | `lib/purchases/journey.ts` (`decisionFor`, `canStartReturn`)                  |
+| "Cancel return" (before pickup) and "Store rejected it"; timeline shows how it ended        | `lib/purchases/journey.ts`, `components/purchases/item-journey.tsx`           |
+| Returns under way leave the countdown/reminders and don't expire the purchase               | `lib/deadlines/compute.ts`, `lib/purchases/service.ts`                        |
+| Estimated order date from the email date; a later stated date replaces it; the user's never | `lib/ingest/merge.ts`, `lib/ingest/upsert.ts`, `lib/purchases/service.ts`     |
+| "~" on estimated order dates (card and purchase page)                                       | `components/purchases/purchase-card.tsx`, `app/(app)/purchases/[id]/page.tsx` |
+
+Spec name mapping: `returned_to_seller` = `picked_up`, `refund_initiated` = `refund_started`, `not_requested` = no return stage, decision `undecided` = `active`.
+
+Tests: `tests/unit/journey.test.ts` (request ≠ returned, refund started ≠ refunded, cancel/reject), `tests/unit/deadlines.test.ts` (returns under way, partial return), `tests/unit/ingest-merge-llm.test.ts` (estimated order date, return after rejection), `tests/e2e/journey.spec.ts` (call off / rejected).
+
+Outstanding: Phases B–D (see the plan); production migration 0006 needs approval before the deploy.
+
 ## Next: Phase 7 — Launch

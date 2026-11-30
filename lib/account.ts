@@ -162,6 +162,7 @@ export async function exportUserData(userId: string): Promise<Uint8Array> {
         "refundAmount",
         "replacementShippedOn",
         "replacementDeliveredOn",
+        "returnClosedOn",
       ]),
     ),
     "reminders.csv": strToU8(

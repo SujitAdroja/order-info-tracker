@@ -102,6 +102,7 @@ type ComputeArgs = {
     extendedWarrantyEnd: ISODate | null;
     itemStatus: ItemStatus;
     replacementDeliveredOn?: ISODate | null;
+    returnStage?: ReturnStage | null;
   }[];
   store: StoreWithPolicies | null;
   timeZone: string;
@@ -290,15 +291,17 @@ export async function updatePurchase(
             ? "email"
             : "user";
 
-      const replacedOn = new Map(
-        existing.items.map((i) => [i.id, i.replacementDeliveredOn]),
-      );
+      const journeyOf = new Map(existing.items.map((i) => [i.id, i]));
       const result = compute({
         ...input,
-        items: input.items.map((i) => ({
-          ...i,
-          replacementDeliveredOn: i.id ? (replacedOn.get(i.id) ?? null) : null,
-        })),
+        items: input.items.map((i) => {
+          const before = i.id ? journeyOf.get(i.id) : undefined;
+          return {
+            ...i,
+            replacementDeliveredOn: before?.replacementDeliveredOn ?? null,
+            returnStage: before?.returnStage ?? null,
+          };
+        }),
         deliveryDateEstimated,
         returnWindowSource,
         store,
@@ -322,6 +325,10 @@ export async function updatePurchase(
           externalOrderId: input.externalOrderId,
           status,
           orderDate: input.orderDate,
+          // A date the user set (or changed) is no longer an estimate.
+          orderDateEstimated:
+            existing.orderDateEstimated &&
+            existing.orderDate === input.orderDate,
           deliveryDate: input.deliveryDate,
           deliveryDateEstimated,
           currency: input.currency,
@@ -818,6 +825,7 @@ export type PurchaseSummary = {
   currency: string | null;
   totalAmount: string | null;
   orderDate: ISODate;
+  orderDateEstimated: boolean;
   status: PurchaseStatus;
   needsReview: boolean;
   nonReturnable: boolean;
@@ -852,6 +860,7 @@ export async function listPurchaseSummaries(
       currency: true,
       totalAmount: true,
       orderDate: true,
+      orderDateEstimated: true,
       status: true,
       needsReview: true,
       nonReturnable: true,

@@ -81,7 +81,11 @@ async function PurchaseContent({
           <StatusBadge status={p.status} />
         </div>
         <p className="text-sm text-muted-foreground">
-          {[p.storeName, money, `Ordered ${formatISODate(p.orderDate)}`]
+          {[
+            p.storeName,
+            money,
+            `Ordered ${p.orderDateEstimated ? "~" : ""}${formatISODate(p.orderDate)}`,
+          ]
             .filter(Boolean)
             .join(" · ")}
         </p>
@@ -146,7 +150,15 @@ async function PurchaseContent({
         </h2>
         <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[10rem_1fr]">
           <dt className="text-muted-foreground">Order date</dt>
-          <dd>{formatISODate(p.orderDate)}</dd>
+          <dd>
+            {formatISODate(p.orderDate)}
+            {p.orderDateEstimated ? (
+              <span className="text-muted-foreground">
+                {" "}
+                (estimated: the email didn&apos;t say, so we used its date)
+              </span>
+            ) : null}
+          </dd>
           <dt className="text-muted-foreground">
             {p.deliveryDateEstimated ? "Expected delivery" : "Delivered"}
           </dt>

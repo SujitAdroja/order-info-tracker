@@ -63,6 +63,10 @@ export const RETURN_STAGES = [
   "refunded",
   "replacement_shipped",
   "replaced",
+  /** The store refused the return; the item is back with the user. */
+  "rejected",
+  /** The user called the return off before the item left. */
+  "cancelled",
 ] as const;
 export type ReturnStage = (typeof RETURN_STAGES)[number];
 export type ReturnWindowSource = (typeof RETURN_WINDOW_SOURCES)[number];

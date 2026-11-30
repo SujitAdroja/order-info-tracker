@@ -325,6 +325,10 @@ export const purchases = pgTable(
       .default(sql`'{}'`),
     parseConfidence: real("parse_confidence"),
     orderDate: date("order_date").notNull(),
+    /** No order date in the email: the email's date stands in for it. */
+    orderDateEstimated: boolean("order_date_estimated")
+      .notNull()
+      .default(false),
     deliveryDate: date("delivery_date"),
     /** Order tracking stage until delivered (then delivery_date is actual). */
     shippingStatus: text("shipping_status", { enum: SHIPPING_STATUSES })
@@ -413,6 +417,8 @@ export const purchaseItems = pgTable(
     replacementShippedOn: date("replacement_shipped_on"),
     /** A delivered replacement restarts this item's return window. */
     replacementDeliveredOn: date("replacement_delivered_on"),
+    /** When a return was rejected by the store or called off. */
+    returnClosedOn: date("return_closed_on"),
   },
   (t) => [
     check("purchase_items_status_check", inList("item_status", ITEM_STATUSES)),

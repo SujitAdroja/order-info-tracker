@@ -7,6 +7,14 @@ import type { ReturnStage, ReturnType } from "@/lib/purchases/constants";
  * or the refund after a cancellation. Pure: the service and the email
  * pipeline both apply steps through `applyReturnStep`, so the rules live in
  * one place. Steps only move forward; "undo" is the one way back.
+ *
+ * Three separate things are tracked per item:
+ * - the decision (`itemStatus`): undecided ("active"), kept, returned, cancelled;
+ * - the return status (`returnStage`): requested → … → refunded / replaced,
+ *   or closed as rejected / cancelled;
+ * - fulfilment lives on the purchase (`shippingStatus`).
+ * Asking for a return is not a return: the item only counts as returned once
+ * it has gone back to the seller (picked up, or the refund has started).
  */
 
 /** Typical time for a refund to reach a UPI/card/bank account in India. */
@@ -29,6 +37,8 @@ export type JourneyItem = {
   refundAmount: string | null;
   replacementShippedOn: ISODate | null;
   replacementDeliveredOn: ISODate | null;
+  /** When a return was rejected or called off. */
+  returnClosedOn: ISODate | null;
 };
 
 export type JourneyFields = Omit<JourneyItem, "quantity" | "unitPrice">;
@@ -44,6 +54,8 @@ export const RETURN_STEPS = [
   "replacement_delivered",
   "cancel_order",
   "no_refund",
+  "cancel_return",
+  "return_rejected",
   "keep",
   "undo",
 ] as const;
@@ -77,15 +89,56 @@ const EMPTY: JourneyFields = {
   refundAmount: null,
   replacementShippedOn: null,
   replacementDeliveredOn: null,
+  returnClosedOn: null,
 };
+
+/** Stages that end a return without it being under way any more. */
+const CLOSED: ReadonlySet<ReturnStage> = new Set([
+  "refunded",
+  "replaced",
+  "rejected",
+  "cancelled",
+]);
+/** After these the item is back in use, and a new return can start. */
+const REOPENED: ReadonlySet<ReturnStage> = new Set([
+  "replaced",
+  "rejected",
+  "cancelled",
+]);
+
+/** The item has gone back to the seller for good (refund path only). */
+const GONE_BACK: ReadonlySet<ReturnStage> = new Set([
+  "picked_up",
+  "refund_started",
+  "refunded",
+]);
+
+/**
+ * The decision that follows from a return's progress: "returned" only once
+ * the item has left for a refund; a replacement comes back, so it stays in use.
+ */
+function decisionFor(
+  type: ReturnType | null,
+  stage: ReturnStage | null,
+): "active" | "returned" {
+  return type === "refund" && stage !== null && GONE_BACK.has(stage)
+    ? "returned"
+    : "active";
+}
+
+/** No return under way: a new one can start, or the item can be kept. */
+export function canStartReturn(
+  i: Pick<JourneyItem, "itemStatus" | "returnStage">,
+): boolean {
+  return (
+    i.itemStatus === "active" &&
+    (i.returnStage === null || REOPENED.has(i.returnStage))
+  );
+}
 
 /** Waiting on the store (pickup, refund or replacement), not finished. */
 export function returnInProgress(i: Pick<JourneyItem, "returnStage">): boolean {
-  return (
-    i.returnStage !== null &&
-    i.returnStage !== "refunded" &&
-    i.returnStage !== "replaced"
-  );
+  return i.returnStage !== null && !CLOSED.has(i.returnStage);
 }
 
 /** Money still to come back for this item (null when none is due). */
@@ -125,14 +178,10 @@ function isAfter(
 /** The next buttons for an item, in display order. */
 export function nextSteps(i: JourneyItem): ReturnStep[] {
   if (i.itemStatus === "kept") return ["undo"];
-  if (i.returnStage === null) {
-    if (i.itemStatus === "cancelled") return ["undo"];
-    return ["start_refund", "start_replacement", "keep"];
-  }
-  // A delivered replacement is back in use, with a new return window.
-  if (i.returnStage === "replaced") {
-    return ["start_refund", "start_replacement", "keep"];
-  }
+  // Nothing under way (never started, replaced, rejected or called off):
+  // the item is in use and can be returned or kept.
+  if (canStartReturn(i)) return ["start_refund", "start_replacement", "keep"];
+  if (i.returnStage === null) return ["undo"]; // cancelled before any refund
   if (i.returnStage === "refunded") return ["undo"];
   if (i.itemStatus === "cancelled") {
     // Cancelled before delivery: only the refund matters.
@@ -151,7 +200,11 @@ export function nextSteps(i: JourneyItem): ReturnStep[] {
     if (after("replacement_shipped")) steps.push("replacement_shipped");
     steps.push("replacement_delivered");
   }
-  steps.push("undo");
+  // Called off while the item is still here; rejected by the store any time.
+  if (i.returnStage === "requested" || i.returnStage === "pickup_scheduled") {
+    steps.push("cancel_return");
+  }
+  steps.push("return_rejected", "undo");
   return steps;
 }
 
@@ -199,17 +252,17 @@ export function applyReturnStep(
   switch (step) {
     case "start_refund":
     case "start_replacement": {
-      if (stage !== null && stage !== "replaced") {
-        return no("A return has already started.");
-      }
       if (item.itemStatus === "cancelled")
         return no("The order was cancelled.");
+      if (!canStartReturn(item)) return no("A return has already started.");
       return done({
-        // A second return on a replacement starts a fresh journey; the
-        // replacement's delivery date stays (its window counted from it).
+        // A new return after a replacement, a rejection or a called-off
+        // return starts afresh; the replacement's delivery date stays (its
+        // window counted from it).
         ...EMPTY,
         replacementDeliveredOn: item.replacementDeliveredOn,
-        itemStatus: "returned",
+        // Asked for, not returned yet: the decision follows the pickup.
+        itemStatus: "active",
         returnType: step === "start_refund" ? "refund" : "replacement",
         returnStage: "requested",
         returnRequestedOn: on,
@@ -223,23 +276,36 @@ export function applyReturnStep(
     case "picked_up":
       if (stage === null) return no("Start a return first.");
       if (!forward("picked_up")) return no("Already past pickup.");
-      return done({ returnStage: "picked_up", pickedUpOn: on });
+      return done({
+        returnStage: "picked_up",
+        pickedUpOn: on,
+        itemStatus: decisionFor(type, "picked_up"),
+      });
     case "refund_started":
       if (type !== "refund" && item.itemStatus !== "cancelled") {
         return no("This isn't a refund.");
       }
       if (!forward("refund_started")) return no("The refund already started.");
-      return done({ returnStage: "refund_started", ...refundDefaults(on) });
+      return done({
+        returnStage: "refund_started",
+        ...refundDefaults(on),
+        ...(item.itemStatus === "cancelled" ? {} : { itemStatus: "returned" }),
+      });
     case "refund_received":
       if (type !== "refund") return no("This isn't a refund.");
       if (stage === "refunded") return no("Already refunded.");
+      if (stage !== null && CLOSED.has(stage))
+        return no("No return under way.");
       return done({
+        ...(item.itemStatus === "cancelled" ? {} : { itemStatus: "returned" }),
         returnStage: "refunded",
         ...refundDefaults(item.refundStartedOn ?? on),
         refundReceivedOn: on,
       });
     case "replacement_shipped":
       if (type !== "replacement") return no("This isn't a replacement.");
+      if (stage !== null && CLOSED.has(stage))
+        return no("No return under way.");
       if (!forward("replacement_shipped")) return no("Already shipped.");
       return done({
         returnStage: "replacement_shipped",
@@ -248,6 +314,8 @@ export function applyReturnStep(
     case "replacement_delivered":
       if (type !== "replacement") return no("This isn't a replacement.");
       if (stage === "replaced") return no("Already delivered.");
+      if (stage !== null && CLOSED.has(stage))
+        return no("No return under way.");
       // The new item is back in use: its return window starts again.
       return done({
         itemStatus: "active",
@@ -256,7 +324,9 @@ export function applyReturnStep(
         replacementDeliveredOn: on,
       });
     case "cancel_order":
-      if (stage !== null) return no("A return has already started.");
+      if (stage !== null && !REOPENED.has(stage)) {
+        return no("A return has already started.");
+      }
       return done({
         ...EMPTY,
         itemStatus: "cancelled",
@@ -271,10 +341,31 @@ export function applyReturnStep(
       // Cash on delivery: nothing was paid, so nothing comes back.
       if (item.itemStatus !== "cancelled") return no("Only for cancellations.");
       return done({ ...EMPTY, itemStatus: "cancelled" });
-    case "keep":
-      if (stage !== null && stage !== "replaced") {
-        return no("A return has already started.");
+    case "cancel_return":
+      // Only while the item is still with the user.
+      if (stage !== "requested" && stage !== "pickup_scheduled") {
+        return no("The item has already gone back.");
       }
+      return done({
+        itemStatus: "active",
+        returnStage: "cancelled",
+        returnClosedOn: on,
+        refundExpectedBy: null,
+        refundAmount: null,
+      });
+    case "return_rejected":
+      if (item.itemStatus === "cancelled" || !returnInProgress(item)) {
+        return no("No return under way.");
+      }
+      // The store kept no item and owes nothing: it's back in use.
+      return done({
+        itemStatus: "active",
+        returnStage: "rejected",
+        returnClosedOn: on,
+        refundExpectedBy: null,
+      });
+    case "keep":
+      if (!canStartReturn(item)) return no("A return has already started.");
       return done({ itemStatus: "kept" });
     case "undo":
       return done({ ...EMPTY });
@@ -294,6 +385,8 @@ export const RETURN_STAGE_LABELS: Record<ReturnStage, string> = {
   refunded: "Refund received",
   replacement_shipped: "Replacement shipped",
   replaced: "Replacement delivered",
+  rejected: "Return rejected",
+  cancelled: "Return cancelled",
 };
 
 export const RETURN_STEP_LABELS: Record<ReturnStep, string> = {
@@ -307,6 +400,8 @@ export const RETURN_STEP_LABELS: Record<ReturnStep, string> = {
   replacement_delivered: "Replacement arrived",
   cancel_order: "Order cancelled",
   no_refund: "Nothing was paid",
+  cancel_return: "Cancel return",
+  return_rejected: "Store rejected it",
   keep: "Keeping it",
   undo: "Undo",
 };
@@ -320,7 +415,6 @@ export function journeySteps(
     i.itemStatus === "cancelled"
       ? (["refund_started", "refunded"] as ReturnStage[])
       : pathOf(i.returnType);
-  const reached = path.indexOf(i.returnStage);
   const dates: Record<ReturnStage, ISODate | null> = {
     requested: i.returnRequestedOn,
     pickup_scheduled: i.pickupOn,
@@ -329,7 +423,19 @@ export function journeySteps(
     refunded: i.refundReceivedOn,
     replacement_shipped: i.replacementShippedOn,
     replaced: i.replacementDeliveredOn,
+    rejected: i.returnClosedOn,
+    cancelled: i.returnClosedOn,
   };
+  if (i.returnStage === "rejected" || i.returnStage === "cancelled") {
+    // Closed early: the steps it reached, then how it ended.
+    return [
+      ...path
+        .filter((stage) => dates[stage] !== null)
+        .map((stage) => ({ stage, on: dates[stage], done: true })),
+      { stage: i.returnStage, on: i.returnClosedOn, done: true },
+    ];
+  }
+  const reached = path.indexOf(i.returnStage);
   return path.map((stage, n) => ({
     stage,
     on: dates[stage],

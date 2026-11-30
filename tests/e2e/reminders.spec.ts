@@ -212,7 +212,11 @@ test("reminders: scheduled on save, emailed when no device has push, then stop o
   const item = page.getByTestId("item-row");
   await item.getByRole("button", { name: "Return for refund" }).click();
   await item.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByTestId("status-badge")).toHaveText("Returned");
+  // Asked for, not returned yet: the badge stays until it's picked up.
+  await expect(
+    item.getByTestId("journey-step").filter({ hasText: "Return requested" }),
+  ).toHaveAttribute("data-done", "true");
+  await expect(page.getByTestId("status-badge")).toHaveText("Active");
   await expect
     .poll(async () =>
       (await remindersOf(id))

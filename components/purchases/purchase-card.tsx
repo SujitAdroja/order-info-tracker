@@ -39,7 +39,11 @@ export function PurchaseCard({
           ) : null}
         </div>
         <span className="text-sm text-muted-foreground">
-          {[p.storeName, money, `Ordered ${formatISODate(p.orderDate)}`]
+          {[
+            p.storeName,
+            money,
+            `Ordered ${p.orderDateEstimated ? "~" : ""}${formatISODate(p.orderDate)}`,
+          ]
             .filter(Boolean)
             .join(" · ")}
         </span>

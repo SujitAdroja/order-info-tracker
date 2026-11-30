@@ -28,6 +28,13 @@ const NEEDS_FORM: ReadonlySet<ReturnStep> = new Set([
   "replacement_delivered",
 ]);
 
+/** Ways out of a return rather than steps along it: shown quieter. */
+const SIDE_STEPS: ReadonlySet<ReturnStep> = new Set([
+  "cancel_return",
+  "return_rejected",
+  "undo",
+]);
+
 const DONE_TOAST: Partial<Record<ReturnStep, string>> = {
   start_refund: "Return started. We'll track it until the refund arrives.",
   start_replacement: "Replacement started.",
@@ -35,6 +42,8 @@ const DONE_TOAST: Partial<Record<ReturnStep, string>> = {
   cancel_order: "Marked as cancelled. We'll track the refund.",
   no_refund: "Done. Nothing to refund.",
   refund_received: "Refund received. All done!",
+  cancel_return: "Return cancelled. The item is yours again.",
+  return_rejected: "Noted: the store rejected the return.",
   replacement_delivered: "Replacement delivered. Its return window restarts.",
   undo: "Undone.",
 };
@@ -220,7 +229,7 @@ export function ItemJourney({
               key={step}
               size="sm"
               variant={
-                step === "undo" ? "ghost" : n === 0 ? "default" : "outline"
+                SIDE_STEPS.has(step) ? "ghost" : n === 0 ? "default" : "outline"
               }
               disabled={pending}
               onClick={() => click(step)}

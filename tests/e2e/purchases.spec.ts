@@ -79,7 +79,11 @@ test("manual purchase shows the correct countdown, then moves to History when re
   const item = page.getByTestId("item-row");
   await item.getByRole("button", { name: "Return for refund" }).click();
   await item.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByTestId("status-badge")).toHaveText("Returned");
+  // Asked for, not returned yet.
+  await expect(
+    item.getByTestId("journey-step").filter({ hasText: "Return requested" }),
+  ).toHaveAttribute("data-done", "true");
+  await expect(page.getByTestId("status-badge")).toHaveText("Active");
   await page.goto("/dashboard?tab=delivered");
   await expect(page.getByTestId("purchase-card")).toHaveCount(0);
   await page.goto("/dashboard?tab=returns");
@@ -87,6 +91,9 @@ test("manual purchase shows the correct countdown, then moves to History when re
   await item.getByRole("button", { name: "Got the refund" }).click();
   await item.getByRole("button", { name: "Save" }).click();
   await expect(item.getByTestId("refund-status")).toContainText("received");
+  await expect(
+    page.getByTestId("status-badge").filter({ visible: true }),
+  ).toHaveText("Returned");
   await page.goto("/dashboard?tab=returns");
   await expect(page.getByTestId("purchase-card")).toHaveCount(0);
   await page.goto("/dashboard?tab=history");

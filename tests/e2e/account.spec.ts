@@ -96,8 +96,8 @@ test("full journey: email → purchase → returned → export → delete leaves
     await item.getByRole("button", { name: "Return for refund" }).click();
     await item.getByRole("button", { name: "Save" }).click();
     await expect(
-      page.getByTestId("status-badge").filter({ visible: true }),
-    ).toHaveText("Returned");
+      item.getByTestId("journey-step").filter({ hasText: "Return requested" }),
+    ).toHaveAttribute("data-done", "true");
     const after =
       await sql`select count(*)::int as n from reminders where purchase_id = ${purchaseId} and sent_at is null and kind = 'return'`;
     expect(after[0].n).toBe(0);

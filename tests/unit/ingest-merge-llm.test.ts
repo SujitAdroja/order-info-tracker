@@ -85,18 +85,68 @@ describe("planMerge (Section 6.4)", () => {
     });
   });
 
-  it("low confidence / no items / missing order date → review reasons", () => {
+  it("low confidence / no items → review reasons; a missing order date is an estimate", () => {
     const plan = planMerge(
       null,
       order({ confidence: 0.4, items: [], order_date: null }),
       ctx,
     );
     expect(plan.kind === "create" && plan.reviewReasons).toEqual([
-      "missing_order_date",
       "no_items",
       "low_confidence",
     ]);
-    expect(plan.kind === "create" && plan.fields.orderDate).toBe("2026-03-05");
+    expect(plan).toMatchObject({
+      fields: { orderDate: "2026-03-05", orderDateEstimated: true },
+    });
+  });
+
+  it("a stated order date replaces an estimated one, never a user's", () => {
+    const later = order({ email_type: "shipped", order_date: "2026-02-28" });
+    expect(
+      planMerge(existing({ orderDateEstimated: true }), later, ctx),
+    ).toMatchObject({
+      kind: "update",
+      fields: { orderDate: "2026-02-28", orderDateEstimated: false },
+    });
+    const userSet = planMerge(
+      existing({ orderDateEstimated: true, userEditedFields: ["orderDate"] }),
+      later,
+      ctx,
+    );
+    expect(userSet.kind === "update" && userSet.fields.orderDate).toBe(
+      undefined,
+    );
+    // A real date is never replaced.
+    const real = planMerge(existing(), later, ctx);
+    expect(real.kind === "update" && real.fields.orderDate).toBe(undefined);
+  });
+
+  it("a return email restarts a rejected return, not a refunded one", () => {
+    const plan = planMerge(
+      existing({
+        items: [
+          {
+            id: "i1",
+            name: "Boat Airdopes 141",
+            itemStatus: "active",
+            returnType: "refund",
+            returnStage: "rejected",
+          },
+          {
+            id: "i2",
+            name: "USB-C Charging Cable 1m",
+            itemStatus: "returned",
+            returnType: "refund",
+            returnStage: "refunded",
+          },
+        ],
+      }),
+      order({ email_type: "return_initiated", items: [] }),
+      ctx,
+    );
+    expect(plan.kind === "update" && plan.itemSteps).toEqual([
+      { id: "i1", steps: ["start_refund"] },
+    ]);
   });
 
   it("shipped, no existing → create with expected (estimated) delivery", () => {

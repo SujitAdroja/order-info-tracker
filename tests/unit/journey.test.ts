@@ -24,6 +24,7 @@ const fresh = (over: Partial<JourneyItem> = {}): JourneyItem => ({
   refundAmount: null,
   replacementShippedOn: null,
   replacementDeliveredOn: null,
+  returnClosedOn: null,
   ...over,
 });
 
@@ -73,6 +74,7 @@ describe("refund journey", () => {
     expect(nextSteps(pickedUp)).toEqual([
       "refund_started",
       "refund_received",
+      "return_rejected",
       "undo",
     ]);
     // A late "pickup scheduled" email can't move it back.
@@ -194,5 +196,116 @@ describe("journeySteps (timeline)", () => {
       "refund_started",
       "refunded",
     ]);
+  });
+});
+
+describe("decision vs return status", () => {
+  it("asking for a return is not a return; pickup is", () => {
+    const asked = walk(fresh(), [["start_refund", "2026-03-10"]]);
+    expect(asked).toMatchObject({
+      itemStatus: "active",
+      returnStage: "requested",
+    });
+    expect(returnInProgress(asked)).toBe(true);
+    const scheduled = walk(asked, [["pickup_scheduled", "2026-03-12"]]);
+    expect(scheduled.itemStatus).toBe("active");
+    const gone = walk(scheduled, [["picked_up", "2026-03-12"]]);
+    expect(gone.itemStatus).toBe("returned");
+  });
+
+  it("a refund started is not a refund received", () => {
+    const started = walk(fresh(), [
+      ["start_refund", "2026-03-10"],
+      ["refund_started", "2026-03-13"],
+    ]);
+    expect(started).toMatchObject({
+      itemStatus: "returned",
+      returnStage: "refund_started",
+      refundReceivedOn: null,
+    });
+    expect(returnInProgress(started)).toBe(true);
+    expect(pendingRefund(started)).toBe(998);
+  });
+
+  it("a replacement never marks the item returned", () => {
+    const r = walk(fresh(), [
+      ["start_replacement", "2026-03-10"],
+      ["picked_up", "2026-03-11"],
+    ]);
+    expect(r.itemStatus).toBe("active");
+  });
+});
+
+describe("cancelled and rejected returns", () => {
+  it("cancel a return while the item is still here", () => {
+    const r = walk(fresh(), [
+      ["start_refund", "2026-03-10"],
+      ["pickup_scheduled", "2026-03-12"],
+    ]);
+    expect(nextSteps(r)).toContain("cancel_return");
+    const off = walk(r, [["cancel_return", "2026-03-11"]]);
+    expect(off).toMatchObject({
+      itemStatus: "active",
+      returnStage: "cancelled",
+      returnClosedOn: "2026-03-11",
+    });
+    expect(returnInProgress(off)).toBe(false);
+    expect(pendingRefund(off)).toBeNull();
+    // Back in use: return again or keep.
+    expect(nextSteps(off)).toEqual([
+      "start_refund",
+      "start_replacement",
+      "keep",
+    ]);
+  });
+
+  it("can't cancel a return once the item has gone back", () => {
+    const r = walk(fresh(), [
+      ["start_refund", "2026-03-10"],
+      ["picked_up", "2026-03-12"],
+    ]);
+    expect(nextSteps(r)).not.toContain("cancel_return");
+    expect(
+      applyReturnStep(r, { step: "cancel_return", on: "2026-03-13" }).ok,
+    ).toBe(false);
+  });
+
+  it("the store rejects a return: item back in use, nothing owed", () => {
+    const r = walk(fresh(), [
+      ["start_refund", "2026-03-10"],
+      ["picked_up", "2026-03-12"],
+      ["return_rejected", "2026-03-15"],
+    ]);
+    expect(r).toMatchObject({
+      itemStatus: "active",
+      returnStage: "rejected",
+      returnClosedOn: "2026-03-15",
+    });
+    expect(returnInProgress(r)).toBe(false);
+    expect(pendingRefund(r)).toBeNull();
+    // A late refund email can't revive a rejected return.
+    expect(
+      applyReturnStep(r, { step: "refund_received", on: "2026-03-16" }).ok,
+    ).toBe(false);
+    // The timeline shows how far it got and how it ended.
+    expect(journeySteps(r)).toEqual([
+      { stage: "requested", on: "2026-03-10", done: true },
+      { stage: "picked_up", on: "2026-03-12", done: true },
+      { stage: "rejected", on: "2026-03-15", done: true },
+    ]);
+    // A fresh return can start again.
+    const again = walk(r, [["start_refund", "2026-03-16"]]);
+    expect(again).toMatchObject({
+      returnStage: "requested",
+      returnClosedOn: null,
+      pickedUpOn: null,
+    });
+  });
+
+  it("an order cancellation can't be rejected", () => {
+    const c = walk(fresh(), [["cancel_order", "2026-03-02"]]);
+    expect(
+      applyReturnStep(c, { step: "return_rejected", on: "2026-03-03" }).ok,
+    ).toBe(false);
   });
 });

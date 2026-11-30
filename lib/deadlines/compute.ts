@@ -1,3 +1,5 @@
+import type { ReturnStage } from "@/lib/purchases/constants";
+import { returnInProgress } from "@/lib/purchases/journey";
 import {
   addDaysISO,
   addMonthsISO,
@@ -28,6 +30,8 @@ export type DeadlineItemInput = {
   nonReturnable?: boolean;
   /** A delivered replacement: this item's window counts from this date. */
   replacementDeliveredOn?: ISODate | null;
+  /** A return under way: the item no longer needs a return reminder. */
+  returnStage?: ReturnStage | null;
 };
 
 export type CategoryPolicy = {
@@ -232,7 +236,9 @@ export function computeDeadlines(input: DeadlineInput): DeadlineResult {
       returnWindowSource: window.source,
       returnDeadline,
       nonReturnable: window.nonReturnable,
-      returnTracked: !RESOLVED_FOR_RETURNS.has(item.itemStatus),
+      returnTracked:
+        !RESOLVED_FOR_RETURNS.has(item.itemStatus) &&
+        !returnInProgress({ returnStage: item.returnStage ?? null }),
       ...resolveWarranty(input, item),
     };
   });
@@ -292,7 +298,13 @@ export function computeDeadlines(input: DeadlineInput): DeadlineResult {
     needsReview: reviewReasons.length > 0,
     reviewReasons,
     latestWarrantyEnd,
-    shouldExpire: returnOver && warrantyOver,
+    // A return under way keeps the purchase open until it's settled.
+    shouldExpire:
+      returnOver &&
+      warrantyOver &&
+      !items.some((it) =>
+        returnInProgress({ returnStage: it.returnStage ?? null }),
+      ),
     items: computed,
   };
 }

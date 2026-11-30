@@ -476,3 +476,33 @@ describe("status and timing", () => {
     );
   });
 });
+
+describe("returns under way", () => {
+  it("an item being returned leaves the countdown and can't expire the purchase", () => {
+    const r = computeDeadlines(
+      input({
+        today: "2026-04-30", // long after the window
+        items: [item({ returnStage: "requested" })],
+      }),
+    );
+    expect(r.returnDeadline).toBeNull();
+    expect(r.shouldExpire).toBe(false);
+  });
+
+  it("partial return: the other item keeps its countdown", () => {
+    const r = computeDeadlines(
+      input({
+        items: [item({ returnStage: "pickup_scheduled" }), item()],
+      }),
+    );
+    expect(r.returnDeadline).toBe("2026-03-14");
+    expect(r.items.map((i) => i.returnTracked)).toEqual([false, true]);
+  });
+
+  it("a rejected return puts the item back on the countdown", () => {
+    const r = computeDeadlines(
+      input({ items: [item({ returnStage: "rejected" })] }),
+    );
+    expect(r.returnDeadline).toBe("2026-03-14");
+  });
+});

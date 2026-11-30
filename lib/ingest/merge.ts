@@ -2,8 +2,16 @@ import type { ISODate } from "@/lib/dates";
 import type { ItemStatus } from "@/lib/deadlines/compute";
 import type { ParsedItem, ParsedOrder } from "@/lib/ingest/types";
 import { laterShippingStatus } from "@/lib/purchases/order-stage";
-import type { ShippingStatus } from "@/lib/purchases/constants";
-import type { ReturnStep } from "@/lib/purchases/journey";
+import type {
+  ReturnStage,
+  ReturnType,
+  ShippingStatus,
+} from "@/lib/purchases/constants";
+import {
+  canStartReturn,
+  returnInProgress,
+  type ReturnStep,
+} from "@/lib/purchases/journey";
 
 /**
  * Section 6.4 merge rules, as a pure decision. The DB layer (upsert.ts)
@@ -36,6 +44,7 @@ export type ExistingPurchase = {
   status: string;
   shippingStatus: ShippingStatus;
   orderDate: ISODate;
+  orderDateEstimated?: boolean;
   deliveryDate: ISODate | null;
   deliveryDateEstimated: boolean;
   currency: string | null;
@@ -48,13 +57,14 @@ export type ExistingPurchase = {
     id: string;
     name: string;
     itemStatus: ItemStatus;
-    returnType?: string | null;
-    returnStage?: string | null;
+    returnType?: ReturnType | null;
+    returnStage?: ReturnStage | null;
   }[];
 };
 
 export type PurchaseFields = {
   orderDate?: ISODate;
+  orderDateEstimated?: boolean;
   shippingStatus?: ShippingStatus;
   shippedOn?: ISODate;
   outForDeliveryOn?: ISODate;
@@ -184,11 +194,11 @@ function planCreate(order: ParsedOrder, ctx: MergeContext): MergePlan {
   const actualDelivery =
     order.delivery_date ?? (delivered ? (ctx.emailDate ?? ctx.today) : null);
 
-  let orderDate = order.order_date;
-  if (!orderDate) {
-    reasons.push("missing_order_date");
-    orderDate = actualDelivery ?? ctx.emailDate ?? ctx.today;
-  }
+  // No order date in the email: the email's date stands in, marked as an
+  // estimate (shown with "~") rather than sent to review.
+  const orderDateEstimated = !order.order_date;
+  const orderDate =
+    order.order_date ?? actualDelivery ?? ctx.emailDate ?? ctx.today;
   // Never let a delivery date precede the order date.
   const delivery = actualDelivery ?? order.expected_delivery_date;
   const deliveryDate = delivery && delivery >= orderDate ? delivery : null;
@@ -200,6 +210,7 @@ function planCreate(order: ParsedOrder, ctx: MergeContext): MergePlan {
     kind: "create",
     fields: {
       orderDate,
+      orderDateEstimated,
       shippingStatus: shippingStatusFrom(order, ctx) ?? "ordered",
       ...stageDates(shippingStatusFrom(order, ctx), ctx),
       deliveryDate,
@@ -251,6 +262,18 @@ function planUpdate(
     fields.returnWindowSource = "email";
   }
 
+  // A real order date replaces an estimated one (never one the user typed).
+  if (
+    existing.orderDateEstimated &&
+    order.order_date &&
+    canSet("orderDate") &&
+    (existing.deliveryDate === null ||
+      order.order_date <= existing.deliveryDate)
+  ) {
+    fields.orderDate = order.order_date;
+    fields.orderDateEstimated = false;
+  }
+
   // Order tracking: shipped / out for delivery only move forward.
   const stage = shippingStatusFrom(order, ctx);
   if (stage) {
@@ -298,8 +321,12 @@ function planUpdate(
       ? pool.filter((i) => named.some((n) => itemNamesMatch(i.name, n)))
       : pool;
   };
+  // In use with no return under way (incl. after a rejected or called-off one).
   const fresh = (i: ExistingPurchase["items"][number]) =>
-    i.itemStatus === "active" && !i.returnStage;
+    canStartReturn({
+      itemStatus: i.itemStatus,
+      returnStage: i.returnStage ?? null,
+    });
 
   if (order.email_type === "cancelled") {
     for (const i of pick(fresh))
@@ -317,7 +344,9 @@ function planUpdate(
       : "refund_started";
     for (const i of pick(
       (i) =>
-        fresh(i) || (i.returnType === "refund" && i.returnStage !== "refunded"),
+        fresh(i) ||
+        (i.returnType === "refund" &&
+          returnInProgress({ returnStage: i.returnStage ?? null })),
     )) {
       itemSteps.push({
         id: i.id,

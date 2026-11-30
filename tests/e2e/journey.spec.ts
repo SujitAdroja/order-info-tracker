@@ -126,3 +126,51 @@ test("a cancelled order tracks its refund, or closes if nothing was paid", async
   await page.goto("/dashboard?tab=history");
   await expect(page.getByTestId("purchase-card")).toHaveCount(1);
 });
+
+test("a return can be called off, or rejected by the store", async ({
+  page,
+}) => {
+  await signUp(page);
+  await page.goto("/add");
+  await page.getByLabel("Store").fill("Croma");
+  await page.getByLabel("Order date").fill(addDaysISO(today(), -3));
+  await page.getByLabel("Delivery date").fill(addDaysISO(today(), -1));
+  await page.getByLabel("Item name").fill("Table fan");
+  await page.getByLabel("Price").fill("1899");
+  await page.getByRole("button", { name: "Save purchase" }).click();
+  await expect(page).toHaveURL(/\/purchases\/[0-9a-f-]{36}$/);
+  const fan = itemRow(page, "Table fan");
+
+  // Asked for a return, then changed my mind: still mine, still returnable.
+  await step(fan, "Return for refund");
+  await fan.getByRole("button", { name: "Save" }).click();
+  await step(fan, "Cancel return");
+  await expect(
+    fan.getByTestId("journey-step").filter({ hasText: "Return cancelled" }),
+  ).toHaveAttribute("data-done", "true");
+  await expect(
+    fan.getByRole("button", { name: "Return for refund" }),
+  ).toBeVisible();
+  await page.goto("/dashboard?tab=returns");
+  await expect(page.getByTestId("purchase-card")).toHaveCount(0);
+  await page.goto("/dashboard?tab=delivered");
+  await expect(page.getByTestId("purchase-card")).toHaveCount(1);
+
+  // Returned again; the store rejects it after pickup: back in use, no refund due.
+  await page.getByTestId("purchase-card").click();
+  await step(fan, "Return for refund");
+  await fan.getByRole("button", { name: "Save" }).click();
+  await step(fan, "Picked up");
+  await expect(
+    page.getByTestId("status-badge").filter({ visible: true }),
+  ).toHaveText("Returned");
+  await step(fan, "Store rejected it");
+  await expect(
+    fan.getByTestId("journey-step").filter({ hasText: "Return rejected" }),
+  ).toHaveAttribute("data-done", "true");
+  await expect(
+    page.getByTestId("status-badge").filter({ visible: true }),
+  ).toHaveText("Active");
+  await page.goto("/dashboard?tab=returns");
+  await expect(page.getByTestId("purchase-card")).toHaveCount(0);
+});

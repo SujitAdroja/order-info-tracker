@@ -461,7 +461,7 @@ No migration. Review is the fifth dashboard tab and lists emails, not purchases.
 | "Ignore": leaves Review and deletes what we read                                                                                | `lib/ingest/review.ts` (`ignoreReviewEmail`), `app/actions/review.ts`                     |
 | A resolved email keeps no review data; one link to Review on the other tabs                                                     | `app/(app)/dashboard/page.tsx`                                                            |
 
-Tests: `tests/e2e/inbound.spec.ts` → "Review" (attach to the order you pick, add as new order with prefilled details, ignore); `tests/e2e/a11y.spec.ts` covers the Review tab.
+Tests: `tests/e2e/inbound.spec.ts` → "Review" (an email that fits two orders waits for you to pick one and changes only that order; attach to the order you pick; add as new order with prefilled details; ignore); `tests/e2e/a11y.spec.ts` covers the Review tab.
 
 Deployed 2026-11-30 (`6446e71`, no migration).
 

@@ -8,6 +8,7 @@ import postgres from "postgres";
 import { E2E_SECRETS } from "../../playwright.config";
 import {
   cancellation,
+  flipkartRefundNoId,
   deliveredNotice,
   gmailVerification,
   gmailVerificationLink,
@@ -303,6 +304,93 @@ test.describe("Review", () => {
       has_data: false,
       purchase_id: purchaseUrl.split("/").pop(),
     });
+  });
+
+  test("an email that fits two orders waits for you to pick one", async ({
+    page,
+    request,
+  }) => {
+    await signUp(page);
+    // The same slides ordered twice from Flipkart, both delivered.
+    const orders: string[] = [];
+    for (const [ordered, delivered] of [
+      ["2026-02-01", "2026-02-04"],
+      ["2026-02-15", "2026-02-18"],
+    ]) {
+      await page.goto("/add");
+      await page.getByLabel("Store").fill("Flipkart");
+      await page.getByLabel("Order date").fill(ordered);
+      await page.getByLabel("Delivery date").fill(delivered);
+      await page
+        .getByLabel("Item name")
+        .fill("PUMA Men Royalcat Comfort Slides");
+      await page.getByLabel("Price").fill("1332");
+      await page.getByRole("button", { name: "Save purchase" }).click();
+      await expect(page).toHaveURL(/\/purchases\/[0-9a-f-]{36}$/);
+      orders.push(page.url());
+    }
+    const [first, second] = orders;
+    const idOf = (url: string) => url.split("/").pop()!;
+
+    // A refund naming the item, without an order number: it fits both.
+    const to = await forwardingAddress(page);
+    await post(request, flipkartRefundNoId(to));
+    await eventually(page, "/dashboard?tab=review", async () => {
+      await expect(page.getByTestId("review-email")).toHaveCount(1);
+    });
+    const card = page.getByTestId("review-email");
+    await expect(card.getByTestId("review-reason")).toHaveText(
+      "It could belong to more than one of your orders.",
+    );
+    await expect(card).toContainText("Refund from Flipkart");
+    // The choice is exactly the two orders it fits.
+    const choice = card.getByLabel("It's about");
+    await expect(choice.locator("option")).toHaveCount(2);
+    await expect(choice.locator(`option[value="${idOf(first)}"]`)).toHaveCount(
+      1,
+    );
+    await expect(choice.locator(`option[value="${idOf(second)}"]`)).toHaveCount(
+      1,
+    );
+
+    // Nothing was applied on a guess.
+    for (const url of orders) {
+      await page.goto(url);
+      await expect(page.getByTestId("refund-status")).toHaveCount(0);
+    }
+    expect(await emailsOf(to)).toEqual([
+      expect.objectContaining({
+        status: "needs_review",
+        review_reason: "ambiguous_order_match",
+        has_data: true,
+        purchase_id: null,
+      }),
+    ]);
+
+    // It's the second order: only that one gets the refund.
+    await page.goto("/dashboard?tab=review");
+    await choice.selectOption(idOf(second));
+    await card.getByRole("button", { name: "Add to this order" }).click();
+    await expect(page.getByTestId("review-email")).toHaveCount(0);
+
+    await page.goto(second);
+    await expect(page.getByTestId("refund-status")).toContainText("₹1,332");
+    const history = page.getByTestId("history-event");
+    await expect(
+      history.filter({ hasText: "An email from Review was added" }),
+    ).toContainText("by you");
+    await expect(history.filter({ hasText: "Refund started" })).toContainText(
+      "from an email",
+    );
+    await page.goto(first);
+    await expect(page.getByTestId("refund-status")).toHaveCount(0);
+    expect(await emailsOf(to)).toEqual([
+      expect.objectContaining({
+        status: "parsed",
+        has_data: false,
+        purchase_id: idOf(second),
+      }),
+    ]);
   });
 
   test("add an email from Review as a new order, details prefilled", async ({

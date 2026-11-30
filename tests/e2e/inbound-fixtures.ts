@@ -166,6 +166,21 @@ export function flipkartShippedNoId(to: string) {
   });
 }
 
+/** A refund that names the item but carries no order number. */
+export function flipkartRefundNoId(to: string) {
+  return base(to, {
+    From: "noreply@rmt.flipkart.com",
+    FromFull: { Email: "noreply@rmt.flipkart.com", Name: "Flipkart" },
+    Subject: "Refund initiated for your item",
+    Date: "Wed, 04 Mar 2026 09:00:00 +0530",
+    Headers: AUTO_FORWARDED(to),
+    TextBody: "",
+    HtmlBody: `<div><p>We have initiated a refund for your returned item.</p>
+<img src="https://example.com/p.jpg" alt="PUMA Men Royalcat Comfort Slides">
+<p>PUMA Men Royalcat Comf...</p><p>Refund amount ₹1,332</p></div>`,
+  });
+}
+
 /** Shaped like Amazon.in's shipped email: the order number sits behind U+202B. */
 export function amazonShippedReal(to: string, orderId: string) {
   return base(to, {

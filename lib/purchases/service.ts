@@ -1,7 +1,13 @@
 import "server-only";
 import { and, desc, eq, isNull, notInArray, or, sql } from "drizzle-orm";
 import { getDb, type Db, type Tx } from "@/lib/db";
-import { purchaseItems, purchases, stores } from "@/lib/db/schema";
+import {
+  purchaseEvents,
+  purchaseItems,
+  purchases,
+  stores,
+} from "@/lib/db/schema";
+import type { PurchaseEventView } from "@/lib/purchases/events";
 import { addDaysISO, maxISO, todayInTimeZone, type ISODate } from "@/lib/dates";
 import {
   computeDeadlines,
@@ -28,6 +34,7 @@ import {
   RETURN_STAGE_LABELS,
   type ReturnStep,
 } from "@/lib/purchases/journey";
+import { recordEvents } from "@/lib/purchases/record-events";
 import { regenerateReminders } from "@/lib/reminders/service";
 import type { CurrentUser } from "@/lib/session";
 
@@ -251,6 +258,14 @@ export async function createManualPurchase(
         .values(
           input.items.map((item, i) => itemValues(row.id, item, result, i)),
         );
+      await recordEvents(tx, user.id, [
+        {
+          purchaseId: row.id,
+          kind: "created",
+          source: "user",
+          occurredOn: today,
+        },
+      ]);
       await regenerateReminders(tx, row.id);
       return row.id;
     });
@@ -315,7 +330,19 @@ export async function updatePurchase(
       );
 
       const edited = new Set(existing.userEditedFields);
-      for (const f of changedFields(existing, input)) edited.add(f);
+      const changed = changedFields(existing, input);
+      for (const f of changed) edited.add(f);
+      if (changed.length) {
+        await recordEvents(tx, user.id, [
+          {
+            purchaseId: existing.id,
+            kind: "edited",
+            source: "user",
+            occurredOn: today,
+            after: changed.join(","),
+          },
+        ]);
+      }
 
       await tx
         .update(purchases)
@@ -515,6 +542,15 @@ export async function advanceItems(
           .update(purchases)
           .set({ status: input.step === "keep" ? "kept" : "active" })
           .where(eq(purchases.id, existing.id));
+        await recordEvents(tx, user.id, [
+          {
+            purchaseId: existing.id,
+            kind: "return",
+            source: "user",
+            occurredOn: on,
+            after: input.step,
+          },
+        ]);
         await recomputePurchase(tx, existing.id, user.timezone);
         return { ok: true as const };
       }
@@ -559,6 +595,17 @@ export async function advanceItems(
             eq(purchaseItems.purchaseId, existing.id),
           ),
         );
+      await recordEvents(tx, user.id, [
+        {
+          purchaseId: existing.id,
+          itemId: item.id,
+          kind: "return",
+          source: "user",
+          occurredOn: on,
+          before: item.returnStage ?? item.itemStatus,
+          after: input.step,
+        },
+      ]);
       changed++;
     }
     if (!changed) return { ok: false as const, error: lastError };
@@ -652,6 +699,15 @@ export async function setOrderStage(
           userEditedFields: [...edited],
         })
         .where(eq(purchases.id, existing.id));
+      await recordEvents(tx, user.id, [
+        {
+          purchaseId: existing.id,
+          kind: "delivered",
+          source: "user",
+          occurredOn: date,
+          after: date,
+        },
+      ]);
     } else {
       await tx
         .update(purchases)
@@ -672,6 +728,16 @@ export async function setOrderStage(
             : {}),
         })
         .where(eq(purchases.id, existing.id));
+      await recordEvents(tx, user.id, [
+        {
+          purchaseId: existing.id,
+          kind: "fulfillment",
+          source: "user",
+          occurredOn: today,
+          before: existing.shippingStatus,
+          after: stage,
+        },
+      ]);
     }
     await recomputePurchase(tx, existing.id, user.timezone); // deadlines + reminders
     return { ok: true as const };
@@ -816,6 +882,34 @@ export async function getPurchaseDetail(
     today,
   });
   return { ...purchase, computed, today };
+}
+
+/** An order's history, newest first (only the owner's). */
+export async function listPurchaseEvents(
+  user: CurrentUser,
+  purchaseId: string,
+): Promise<PurchaseEventView[]> {
+  const rows = await getDb()
+    .select({
+      id: purchaseEvents.id,
+      kind: purchaseEvents.kind,
+      source: purchaseEvents.source,
+      occurredOn: purchaseEvents.occurredOn,
+      before: purchaseEvents.before,
+      after: purchaseEvents.after,
+      itemName: purchaseItems.name,
+    })
+    .from(purchaseEvents)
+    .leftJoin(purchaseItems, eq(purchaseItems.id, purchaseEvents.itemId))
+    .where(
+      and(
+        eq(purchaseEvents.purchaseId, purchaseId),
+        eq(purchaseEvents.userId, user.id),
+      ),
+    )
+    .orderBy(desc(purchaseEvents.createdAt))
+    .limit(100);
+  return rows;
 }
 
 export type PurchaseSummary = {

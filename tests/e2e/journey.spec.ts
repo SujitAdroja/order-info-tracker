@@ -89,6 +89,23 @@ test("track a return to the refund, and a replacement, per item", async ({
   ).toHaveAttribute("data-done", "true");
   await expect(jar.getByRole("button", { name: "Keeping it" })).toBeVisible();
 
+  // The order's history keeps every step, newest first.
+  const history = page.getByTestId("history-event");
+  await expect(history.first()).toContainText(
+    "Spare jar: Replacement delivered",
+  );
+  for (const line of [
+    "Mixer grinder: Return requested",
+    "Mixer grinder: Pickup scheduled",
+    "Mixer grinder: Picked up",
+    "Mixer grinder: Refund started",
+    "Mixer grinder: Refund received",
+    "Order added",
+  ]) {
+    await expect(history.filter({ hasText: line })).toHaveCount(1);
+  }
+  await expect(history.last()).toContainText("by you");
+
   // Nothing under way any more.
   await page.goto("/dashboard?tab=returns");
   await expect(page.getByTestId("purchase-card")).toHaveCount(0);

@@ -510,6 +510,7 @@ export async function processInboundEmail(
         refundCompleted:
           order.email_type === "refund" &&
           isRefundCompleted(original.subject, body),
+        inboundEmailId: id,
       });
       if (result.outcome === "ignored") {
         lastIgnoreReason = result.reason;

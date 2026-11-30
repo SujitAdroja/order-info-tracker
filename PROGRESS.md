@@ -463,6 +463,24 @@ No migration. Review is the fifth dashboard tab and lists emails, not purchases.
 
 Tests: `tests/e2e/inbound.spec.ts` → "Review" (attach to the order you pick, add as new order with prefilled details, ignore); `tests/e2e/a11y.spec.ts` covers the Review tab.
 
-Outstanding: Phase D (event history).
+Deployed 2026-11-30 (`6446e71`, no migration).
+
+## Lifecycle refactor, Phase D: order history ✅ (2026-11-30)
+
+Migration `drizzle/0008_purchase_events.sql`: new table `purchase_events` (cascades with the user and the purchase; item and email links set null if those go). Additive only. Existing orders start their history from now (nothing to backfill reliably).
+
+| Item                                                                                         | Where                                           |
+| -------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Event model, plain-language lines ("Kettle: Return requested · 3 Mar 2026 · from an email")  | `lib/purchases/events.ts`                       |
+| Writer, in the same transaction as each change                                               | `lib/purchases/record-events.ts`                |
+| User changes: added, edited (which fields), order stages, delivered, journey steps           | `lib/purchases/service.ts`                      |
+| Email changes: added, shipped/out for delivery, delivered, item steps, with the email linked | `lib/ingest/upsert.ts`, `lib/ingest/process.ts` |
+| Email attached from Review                                                                   | `lib/ingest/review.ts`                          |
+| "History" section on the purchase page                                                       | `components/purchases/purchase-history.tsx`     |
+| `order_history.csv` in the data export                                                       | `lib/account.ts`                                |
+
+Tests: `tests/unit/events.test.ts`; `tests/e2e/journey.spec.ts` (every step in the history, newest first, "by you"); `tests/e2e/inbound.spec.ts` (email changes "from an email"); `tests/e2e/account.spec.ts` (export file list, history deleted with the account).
+
+Refactor complete (Phases A–D). Still open from before: reading real return/pickup/refund emails needs sample emails (store templates), late-refund follow-ups, monthly summary.
 
 ## Next: Phase 7 — Launch

@@ -11,6 +11,7 @@ import { env } from "@/lib/env";
 import { readReviewData, type ReviewData } from "@/lib/ingest/process";
 import { applyOrder } from "@/lib/ingest/upsert";
 import type { FieldErrors, PurchaseInput } from "@/lib/purchases/input";
+import { recordEvents } from "@/lib/purchases/record-events";
 import { createManualPurchase } from "@/lib/purchases/service";
 import type { CurrentUser } from "@/lib/session";
 
@@ -248,11 +249,21 @@ export async function attachReviewEmail(
       outForDelivery: r.outForDelivery,
       refundCompleted: r.refundCompleted,
       targetPurchaseId: purchaseId,
+      inboundEmailId: emailId,
     });
     if (res.outcome === "ignored" && res.reason === "purchase_not_found") {
       return { ok: false, error: "That order wasn't found." };
     }
   }
+  await recordEvents(db, user.id, [
+    {
+      purchaseId,
+      inboundEmailId: emailId,
+      kind: "email_matched",
+      source: "user",
+      occurredOn: today,
+    },
+  ]);
   await resolve(user.id, emailId, { purchaseId });
   return { ok: true, purchaseId };
 }

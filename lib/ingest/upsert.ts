@@ -16,6 +16,8 @@ import {
 import type { ParsedOrder } from "@/lib/ingest/types";
 import { applyReturnStep } from "@/lib/purchases/journey";
 import type { Tx } from "@/lib/db";
+import type { PurchaseEventInput } from "@/lib/purchases/events";
+import { recordEvents } from "@/lib/purchases/record-events";
 import { recomputePurchase } from "@/lib/purchases/service";
 
 export type StoreRef = { id: string; name: string } | null;
@@ -116,10 +118,18 @@ export async function applyOrder(
     refundCompleted?: boolean;
     /** The user chose the order under Review: apply the email to it. */
     targetPurchaseId?: string;
+    /** The email being applied, linked from the order's history. */
+    inboundEmailId?: string | null;
   },
 ): Promise<ApplyResult> {
   return db.transaction(async (tx) => {
     const { order } = args;
+    const fromEmail = (purchaseId: string) => ({
+      purchaseId,
+      source: "email" as const,
+      occurredOn: args.emailDate ?? args.today,
+      inboundEmailId: args.inboundEmailId ?? null,
+    });
     const found = args.targetPurchaseId
       ? await findTarget(tx, args.userId, args.targetPurchaseId)
       : await findExisting(tx, args.userId, args.store, args.storeName, order);
@@ -206,6 +216,9 @@ export async function applyOrder(
       if (plan.items.length)
         await tx.insert(purchaseItems).values(itemRows(purchaseId, plan.items));
       reasons = [...plan.reviewReasons, ...args.extraReasons];
+      await recordEvents(tx, args.userId, [
+        { ...fromEmail(purchaseId), kind: "created" },
+      ]);
     } else {
       purchaseId = existingRow!.id;
       if (Object.keys(plan.fields).length) {
@@ -213,6 +226,26 @@ export async function applyOrder(
           .update(purchases)
           .set(plan.fields)
           .where(eq(purchases.id, purchaseId));
+      }
+      const history: PurchaseEventInput[] = [];
+      if (plan.fields.shippingStatus) {
+        history.push({
+          ...fromEmail(purchaseId),
+          kind: "fulfillment",
+          before: existingRow!.shippingStatus,
+          after: plan.fields.shippingStatus,
+        });
+      }
+      if (
+        plan.fields.deliveryDate &&
+        plan.fields.deliveryDateEstimated === false
+      ) {
+        history.push({
+          ...fromEmail(purchaseId),
+          kind: "delivered",
+          occurredOn: plan.fields.deliveryDate,
+          after: plan.fields.deliveryDate,
+        });
       }
       if (plan.addItems.length) {
         await tx
@@ -247,6 +280,13 @@ export async function applyOrder(
             amount: plan.refundAmount ?? null,
           });
           if (!res.ok) continue; // e.g. a late email for a step already passed
+          history.push({
+            ...fromEmail(purchaseId),
+            itemId: item.id,
+            kind: "return",
+            before: current.returnStage ?? current.itemStatus,
+            after: step,
+          });
           patch = { ...patch, ...res.fields };
           current = { ...current, ...res.fields };
         }
@@ -262,6 +302,7 @@ export async function applyOrder(
             );
         }
       }
+      await recordEvents(tx, args.userId, history);
       // EC-PUSH-06: recomputePurchase below regenerates reminders for the new status.
     }
 

@@ -653,13 +653,15 @@ Tabs stay On the way · Delivered · Returns & refunds · History, plus **Review
 - [x] Unmatched cancel/return/refund emails and ambiguous matches go to Review instead of being dropped or creating a new order
 - [x] Test: a normal email sequence (confirmation → shipped → delivered → return → refund) never reaches Review
 
-**Phase C — Review tab and actions ✅**
+**Phase C — Review tab and actions ✅** (deployed 2026-11-30)
 - [x] Fifth tab "Review" listing emails only, with what we read (store, subject, order number, date, amount, items) and the reason
 - [x] Actions: add to one of your orders (the ambiguous shortlist, or this store's recent orders), add as a new order (prefilled form, edit then save), ignore (deletes what we read)
 - [x] Other tabs show a one-line link to Review while emails wait
 
-**Phase D — events and history**
-- [ ] `purchase_events` table (email or user action, type, date, source email, before → after); shown on the purchase page
+**Phase D — events and history ✅**
+- [x] `purchase_events` table (email or user action, kind, date, source email, item, before → after), written in the same transaction as the change
+- [x] Recorded: order added, shipped / out for delivery / delivered, every return/refund/replacement/keep step, user edits (which fields), an email attached from Review
+- [x] "History" on the purchase page; `order_history.csv` in the data export; deleted with the account
 
 ### Phase 6 — Claims, export, delete, polish (days 21–25) ✅ (claims dropped)
 - [ ] ~~Claim draft (LLM) + status timeline + follow-up reminder~~ — **out of scope** (decided 2026-11-25)

@@ -114,6 +114,7 @@ test("full journey: email → purchase → returned → export → delete leaves
       "account.json",
       "email_history.csv",
       "items.csv",
+      "order_history.csv",
       "purchases.csv",
       "purchases.json",
       "reminders.csv",
@@ -148,12 +149,14 @@ test("full journey: email → purchase → returned → export → delete leaves
         (select count(*)::int from purchases where id = ${purchaseId}) as purchases,
         (select count(*)::int from purchase_items where purchase_id = ${purchaseId}) as items,
         (select count(*)::int from reminders where purchase_id = ${purchaseId}) as reminders,
+        (select count(*)::int from purchase_events where purchase_id = ${purchaseId}) as history,
         (select count(*)::int from inbound_emails e where e.purchase_id = ${purchaseId}) as emails`;
     expect(left[0]).toEqual({
       users: 0,
       purchases: 0,
       items: 0,
       reminders: 0,
+      history: 0,
       emails: 0,
     });
 

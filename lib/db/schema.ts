@@ -590,6 +590,59 @@ export const claimEvents = pgTable(
   (t) => [index("claim_events_claim_id_idx").on(t.claimId)],
 );
 
+/** Kinds of things worth remembering in an order's history. */
+export const PURCHASE_EVENT_KINDS = [
+  "created",
+  /** Shipped / out for delivery (or back to "not delivered yet"). */
+  "fulfillment",
+  "delivered",
+  /** A return / refund / replacement / keep step on an item. */
+  "return",
+  /** The user edited details (which fields). */
+  "edited",
+  /** An email from Review was attached to this order. */
+  "email_matched",
+] as const;
+export type PurchaseEventKind = (typeof PURCHASE_EVENT_KINDS)[number];
+export const EVENT_SOURCES = ["email", "user"] as const;
+
+/** An order's history: what changed, when, and whether an email or the user did it. */
+export const purchaseEvents = pgTable(
+  "purchase_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    purchaseId: uuid("purchase_id")
+      .notNull()
+      .references(() => purchases.id, { onDelete: "cascade" }),
+    itemId: uuid("item_id").references(() => purchaseItems.id, {
+      onDelete: "set null",
+    }),
+    inboundEmailId: uuid("inbound_email_id").references(
+      () => inboundEmails.id,
+      { onDelete: "set null" },
+    ),
+    kind: text("kind", { enum: PURCHASE_EVENT_KINDS }).notNull(),
+    source: text("source", { enum: EVENT_SOURCES }).notNull(),
+    /** The day it happened (an email's date, or the date the user gave). */
+    occurredOn: date("occurred_on").notNull(),
+    /** Previous and new value (a stage, a step, a date or edited fields). */
+    before: text("before"),
+    after: text("after"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    check("purchase_events_kind_check", inList("kind", PURCHASE_EVENT_KINDS)),
+    check("purchase_events_source_check", inList("source", EVENT_SOURCES)),
+    index("purchase_events_purchase_id_idx").on(t.purchaseId, t.createdAt),
+    index("purchase_events_user_id_idx").on(t.userId),
+  ],
+);
+
 export const auditLog = pgTable(
   "audit_log",
   {
@@ -637,6 +690,14 @@ export const storeCategoryPoliciesRelations = relations(
 export const purchasesRelations = relations(purchases, ({ one, many }) => ({
   store: one(stores, { fields: [purchases.storeId], references: [stores.id] }),
   items: many(purchaseItems),
+  events: many(purchaseEvents),
+}));
+
+export const purchaseEventsRelations = relations(purchaseEvents, ({ one }) => ({
+  purchase: one(purchases, {
+    fields: [purchaseEvents.purchaseId],
+    references: [purchases.id],
+  }),
 }));
 
 export const purchaseItemsRelations = relations(purchaseItems, ({ one }) => ({

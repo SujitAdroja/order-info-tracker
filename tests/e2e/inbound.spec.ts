@@ -136,6 +136,13 @@ test("forwarded order → review draft → delivered merges → cancelled; raw d
   await page.goto("/onboarding");
   await expect(page.getByText("Gmail forwarding is working")).toBeVisible();
 
+  // History: what the emails did, marked as coming from an email.
+  await page.goto(purchaseUrl);
+  const history = page.getByTestId("history-event");
+  await expect(history.first()).toContainText("Delivered");
+  await expect(history.first()).toContainText("from an email");
+  await expect(history.last()).toContainText("Order added from an email");
+
   // 3. Cancellation → purchase cancelled.
   await post(request, cancellation(to, orderId));
   await eventually(page, purchaseUrl, async () => {

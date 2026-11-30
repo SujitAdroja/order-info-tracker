@@ -9,6 +9,7 @@ import { DeletePurchaseButton } from "@/components/purchases/delete-purchase-but
 import { EmailProvenance } from "@/components/purchases/email-provenance";
 import { ItemJourney } from "@/components/purchases/item-journey";
 import { OrderProgress } from "@/components/purchases/order-progress";
+import { PurchaseHistory } from "@/components/purchases/purchase-history";
 import { ReviewCallout } from "@/components/purchases/review-callout";
 import { StatusActions } from "@/components/purchases/status-actions";
 import { StatusBadge } from "@/components/purchases/status-badge";
@@ -185,6 +186,10 @@ async function PurchaseContent({
           <EmailProvenance userId={user.id} purchaseId={p.id} />
         </Suspense>
       ) : null}
+
+      <Suspense fallback={null}>
+        <PurchaseHistory user={user} purchaseId={p.id} />
+      </Suspense>
 
       <div className="flex flex-wrap items-center gap-2 border-t pt-4">
         <Link

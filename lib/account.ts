@@ -6,6 +6,7 @@ import {
   auditLog,
   forwardingAddresses,
   inboundEmails,
+  purchaseEvents,
   purchaseItems,
   purchases,
   pushSubscriptions,
@@ -54,6 +55,20 @@ export async function exportUserData(userId: string): Promise<Uint8Array> {
         )
         .orderBy(asc(purchaseItems.name))
     : [];
+  const historyRows = await db
+    .select({
+      purchaseId: purchaseEvents.purchaseId,
+      itemId: purchaseEvents.itemId,
+      occurredOn: purchaseEvents.occurredOn,
+      kind: purchaseEvents.kind,
+      source: purchaseEvents.source,
+      before: purchaseEvents.before,
+      after: purchaseEvents.after,
+      createdAt: purchaseEvents.createdAt,
+    })
+    .from(purchaseEvents)
+    .where(eq(purchaseEvents.userId, userId))
+    .orderBy(asc(purchaseEvents.createdAt));
   const reminderRows = await db
     .select()
     .from(reminders)
@@ -109,6 +124,7 @@ export async function exportUserData(userId: string): Promise<Uint8Array> {
         "purchases.csv       One row per purchase",
         "items.csv           One row per item",
         "reminders.csv       Scheduled and sent reminders",
+        "order_history.csv   What happened to each order and when (from emails or by you)",
         "email_history.csv   Emails we received for you (metadata only; we never keep email content)",
         "",
         "Dates are YYYY-MM-DD; times are UTC (ISO 8601).",
@@ -177,6 +193,18 @@ export async function exportUserData(userId: string): Promise<Uint8Array> {
         "cancelledAt",
       ]),
     ),
+    "order_history.csv": strToU8(
+      toCsv(historyRows, [
+        "purchaseId",
+        "itemId",
+        "occurredOn",
+        "kind",
+        "source",
+        "before",
+        "after",
+        "createdAt",
+      ]),
+    ),
     "email_history.csv": strToU8(
       toCsv(emailRows, [
         "receivedAt",
@@ -196,7 +224,7 @@ export async function exportUserData(userId: string): Promise<Uint8Array> {
 
 /**
  * Hard-deletes the user and everything that cascades from them (purchases,
- * items, reminders, emails, push devices, sessions). Forwarding addresses
+ * items, order history, reminders, emails, push devices, sessions). Forwarding addresses
  * stay as unlinked tombstones so their local parts are never reassigned.
  */
 export async function deleteAccount(userId: string): Promise<void> {

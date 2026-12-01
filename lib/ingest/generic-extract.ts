@@ -22,6 +22,13 @@ const PARTIAL_MAX_CONFIDENCE = 0.5;
 const ORDER_ID =
   /\border[ \t]*(?:id|#|no\.?|number|ref(?:erence)?)?[ \t]*[:#]?[ \t]*#?[ \t]*([A-Z0-9][A-Z0-9-]{4,39})\b/gi;
 
+/**
+ * Shopify stores number orders from #1001, so short numbers are common, but
+ * only trusted with the "#" ("Order #1042"): a bare "order 2026" is a year.
+ */
+const SHORT_ORDER_ID =
+  /\border[ \t]*(?:id|no\.?|number)?[ \t]*:?[ \t]*#[ \t]*([A-Z0-9]{4})\b/gi;
+
 /** "Total", "Grand total"… then up to 30 non-digit chars (may cross a line). */
 const TOTAL =
   /\b(grand total|order total|total amount|amount paid|total paid|total)\b[^\d₹$€£₨]{0,30}((?:₹|₨\.?|Rs\.?|INR|USD|US\$|\$|€|£|AED|SGD)?\s?[\d,]+(?:\.\d{1,2})?)/gi;
@@ -47,8 +54,10 @@ export function genericExtract(input: {
 
   // First candidate containing a digit: skips "your order\nOrder ID: …"
   // and "Order Summary"-style words. The subject counts too.
+  const text = `${subject}\n${body}`;
   const externalOrderId =
-    [...`${subject}\n${body}`.matchAll(ORDER_ID)]
+    [...text.matchAll(ORDER_ID), ...text.matchAll(SHORT_ORDER_ID)]
+      .sort((a, b) => a.index - b.index)
       .map((m) => m[1])
       .find((id) => /\d/.test(id)) ?? null;
 

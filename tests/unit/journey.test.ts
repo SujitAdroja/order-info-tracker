@@ -3,6 +3,7 @@ import {
   applyReturnStep,
   journeySteps,
   nextSteps,
+  paidValues,
   pendingRefund,
   returnInProgress,
   type JourneyItem,
@@ -307,5 +308,58 @@ describe("cancelled and rejected returns", () => {
     expect(
       applyReturnStep(c, { step: "return_rejected", on: "2026-03-03" }).ok,
     ).toBe(false);
+  });
+});
+
+describe("refund suggested: what was paid, not the list price", () => {
+  it("one item gets the whole order total (after discount and shipping)", () => {
+    expect(
+      paidValues([{ quantity: 1, unitPrice: "1049.00" }], "1024.57"),
+    ).toEqual(["1024.57"]);
+  });
+
+  it("several items share the total by price, to the paisa", () => {
+    const shares = paidValues(
+      [
+        { quantity: 1, unitPrice: "799.00" },
+        { quantity: 2, unitPrice: "100.00" },
+        { quantity: 1, unitPrice: "0.01" },
+      ],
+      "900.00",
+    );
+    // List values 799 + 200 + 0.01 = 999.01, scaled to 900.
+    expect(shares).toEqual(["719.82", "180.18", "0.00"]);
+    expect(shares.reduce((a, v) => a + Number(v), 0)).toBeCloseTo(900, 5);
+  });
+
+  it("unknown when there's no total or an item has no price", () => {
+    expect(paidValues([{ quantity: 1, unitPrice: "10.00" }], null)).toEqual([
+      null,
+    ]);
+    expect(
+      paidValues(
+        [
+          { quantity: 1, unitPrice: "10.00" },
+          { quantity: 1, unitPrice: null },
+        ],
+        "15.00",
+      ),
+    ).toEqual([null, null]);
+  });
+
+  it("a return starts with the paid amount, else the list price", () => {
+    const paid = walk(
+      fresh({ quantity: 1, unitPrice: "1049.00", paidValue: "1024.57" }),
+      [["start_refund", "2026-03-10"]],
+    );
+    expect(paid.refundAmount).toBe("1024.57");
+    expect(pendingRefund(paid)).toBe(1024.57);
+    const listed = walk(fresh(), [["start_refund", "2026-03-10"]]);
+    expect(listed.refundAmount).toBe("998.00");
+    // An amount the user types always wins.
+    const typed = walk(fresh({ paidValue: "900.00" }), [
+      ["start_refund", "2026-03-10", "850"],
+    ]);
+    expect(typed.refundAmount).toBe("850");
   });
 });

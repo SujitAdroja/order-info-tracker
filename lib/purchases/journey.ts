@@ -39,9 +39,17 @@ export type JourneyItem = {
   replacementDeliveredOn: ISODate | null;
   /** When a return was rejected or called off. */
   returnClosedOn: ISODate | null;
+  /**
+   * What was actually paid for this item (its share of the order total),
+   * when known: the default refund instead of the list price.
+   */
+  paidValue?: string | null;
 };
 
-export type JourneyFields = Omit<JourneyItem, "quantity" | "unitPrice">;
+export type JourneyFields = Omit<
+  JourneyItem,
+  "quantity" | "unitPrice" | "paidValue"
+>;
 
 export const RETURN_STEPS = [
   "start_refund",
@@ -145,21 +153,58 @@ export function returnInProgress(i: Pick<JourneyItem, "returnStage">): boolean {
 export function pendingRefund(
   i: Pick<
     JourneyItem,
-    "returnType" | "returnStage" | "refundAmount" | "quantity" | "unitPrice"
+    | "returnType"
+    | "returnStage"
+    | "refundAmount"
+    | "quantity"
+    | "unitPrice"
+    | "paidValue"
   >,
 ): number | null {
   if (i.returnType !== "refund" || !returnInProgress(i)) return null;
-  const amount = i.refundAmount ?? itemValue(i);
+  const amount = i.refundAmount ?? defaultRefund(i);
   return amount === null ? null : Number(amount);
 }
 
-/** Price × quantity, the default refund amount. */
+/** Price × quantity (the list value; see defaultRefund). */
 export function itemValue(
   i: Pick<JourneyItem, "quantity" | "unitPrice">,
 ): string | null {
   return i.unitPrice === null
     ? null
     : (Number(i.unitPrice) * i.quantity).toFixed(2);
+}
+
+/**
+ * Each item's share of what the order cost in the end (discounts, shipping
+ * and taxes spread in proportion to the list prices), as "1024.57".
+ * Null when it can't be worked out: no total, or an item without a price.
+ */
+export function paidValues(
+  items: Pick<JourneyItem, "quantity" | "unitPrice">[],
+  totalAmount: string | null,
+): (string | null)[] {
+  const total = totalAmount === null ? NaN : Number(totalAmount);
+  const none = items.map(() => null);
+  if (!(total > 0) || !items.length) return none;
+  if (items.length === 1) return [total.toFixed(2)];
+  const values = items.map((i) => itemValue(i));
+  if (values.some((v) => v === null)) return none;
+  const sum = values.reduce((a, v) => a + Number(v), 0);
+  if (!(sum > 0)) return none;
+  // Cents shared out so the shares add up to the total exactly.
+  const cents = Math.round(total * 100);
+  const shares = values.map((v) => Math.floor((Number(v) / sum) * cents));
+  let left = cents - shares.reduce((a, c) => a + c, 0);
+  for (let i = 0; left > 0; i = (i + 1) % shares.length, left--) shares[i]++;
+  return shares.map((c) => (c / 100).toFixed(2));
+}
+
+/** The refund to suggest: what was paid for the item, else its list price. */
+export function defaultRefund(
+  i: Pick<JourneyItem, "quantity" | "unitPrice" | "paidValue">,
+): string | null {
+  return i.paidValue ?? itemValue(i);
 }
 
 function pathOf(type: ReturnType | null): ReturnStage[] {
@@ -241,7 +286,7 @@ export function applyReturnStep(
       input.expectedBy ??
       item.refundExpectedBy ??
       addDaysISO(startedOn, REFUND_EXPECTED_DAYS),
-    refundAmount: amount ?? item.refundAmount ?? itemValue(item),
+    refundAmount: amount ?? item.refundAmount ?? defaultRefund(item),
   });
   const done = (fields: Partial<JourneyFields>): StepResult => ({
     ok: true,
@@ -267,7 +312,7 @@ export function applyReturnStep(
         returnStage: "requested",
         returnRequestedOn: on,
         refundAmount:
-          step === "start_refund" ? (amount ?? itemValue(item)) : null,
+          step === "start_refund" ? (amount ?? defaultRefund(item)) : null,
       });
     }
     case "pickup_scheduled":
@@ -335,7 +380,7 @@ export function applyReturnStep(
         refundStartedOn: on,
         refundExpectedBy:
           input.expectedBy ?? addDaysISO(on, REFUND_EXPECTED_DAYS),
-        refundAmount: amount ?? itemValue(item),
+        refundAmount: amount ?? defaultRefund(item),
       });
     case "no_refund":
       // Cash on delivery: nothing was paid, so nothing comes back.

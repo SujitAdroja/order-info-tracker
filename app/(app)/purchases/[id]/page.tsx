@@ -24,6 +24,7 @@ import {
   type PurchaseDetail,
 } from "@/lib/purchases/service";
 import { getCurrentUser } from "@/lib/session";
+import { paidValues } from "@/lib/purchases/journey";
 import { expectedDelivery, orderStage } from "@/lib/purchases/order-stage";
 
 export const metadata: Metadata = { title: "Purchase" };
@@ -284,6 +285,8 @@ function ItemRow({
 }) {
   const item = p.items[index];
   const c = p.computed.items[index];
+  // What this item really cost, for the refund to suggest.
+  const paidValue = paidValues(p.items, p.totalAmount)[index];
   const price = formatMoney(item.unitPrice, p.currency);
   const showOwnReturn =
     p.items.length > 1 &&
@@ -339,7 +342,7 @@ function ItemRow({
       <div className="mt-2">
         <ItemJourney
           purchaseId={p.id}
-          item={item}
+          item={{ ...item, paidValue }}
           delivered={delivered}
           currency={p.currency}
           orderDate={p.orderDate}

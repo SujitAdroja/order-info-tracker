@@ -29,6 +29,7 @@ import type { ReturnStage, ShippingStatus } from "@/lib/purchases/constants";
 import {
   applyReturnStep,
   nextSteps,
+  paidValues,
   pendingRefund,
   returnInProgress,
   RETURN_STAGE_LABELS,
@@ -574,14 +575,22 @@ export async function advanceItems(
       return { ok: false as const, error: "Nothing to update." };
     }
 
+    // What each item really cost (discounts and shipping shared out), the
+    // refund to suggest when none is given.
+    const shares = paidValues(items, existing.totalAmount);
+    const paidOf = new Map(items.map((i, n) => [i.id, shares[n]]));
+
     let changed = 0;
     let lastError = "Nothing to update.";
     for (const item of targets) {
-      const res = applyReturnStep(item, {
-        step: input.step,
-        on,
-        amount: input.amount ?? null,
-      });
+      const res = applyReturnStep(
+        { ...item, paidValue: paidOf.get(item.id) },
+        {
+          step: input.step,
+          on,
+          amount: input.amount ?? null,
+        },
+      );
       if (!res.ok) {
         lastError = res.error;
         continue;

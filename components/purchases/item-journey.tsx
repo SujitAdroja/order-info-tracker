@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { formatISODate, type ISODate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
 import {
-  itemValue,
+  defaultRefund,
   journeySteps,
   nextSteps,
   RETURN_STAGE_LABELS,
@@ -74,7 +74,7 @@ export function ItemJourney({
   const [form, setForm] = useState<ReturnStep | null>(null);
   const [on, setOn] = useState(today);
   const [amount, setAmount] = useState(
-    item.refundAmount ?? itemValue(item) ?? "",
+    item.refundAmount ?? defaultRefund(item) ?? "",
   );
 
   const steps: ReturnStep[] =
@@ -111,7 +111,7 @@ export function ItemJourney({
     }
   };
 
-  const refundAmount = item.refundAmount ?? itemValue(item);
+  const refundAmount = item.refundAmount ?? defaultRefund(item);
 
   return (
     <div className="grid gap-3" data-testid="item-journey">

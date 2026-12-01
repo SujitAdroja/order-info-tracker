@@ -481,6 +481,19 @@ Migration `drizzle/0008_purchase_events.sql`: new table `purchase_events` (casca
 
 Tests: `tests/unit/events.test.ts`; `tests/e2e/journey.spec.ts` (every step in the history, newest first, "by you"); `tests/e2e/inbound.spec.ts` (email changes "from an email"); `tests/e2e/account.spec.ts` (export file list, history deleted with the account).
 
+Deployed 2026-11-30 (`c8bfcab`, migration 0008 applied to production).
+
+## Fixes from the first real Shopify order (2026-12-01)
+
+Checked on a live Urbano Fashion (Shopify) order confirmation: read completely without an API key (order number, item, price, total, date), created automatically, nothing to review.
+
+| Fix                                                                                                                                                                                                                       | Where                                                                                                                                     |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Suggested refund = what was paid: the order total shared across items by list price (discounts, shipping, taxes included), to the paisa; list price only when the total or a price is unknown; a typed amount always wins | `lib/purchases/journey.ts` (`paidValues`, `defaultRefund`), used by `lib/purchases/service.ts`, `lib/ingest/upsert.ts`, the purchase page |
+| Shopify's short order numbers ("Order #1042") read when they follow a "#"; a bare 4-digit number after "order" (a year) is not                                                                                            | `lib/ingest/generic-extract.ts` (`SHORT_ORDER_ID`)                                                                                        |
+
+Tests: `tests/unit/journey.test.ts` (paid shares, refund defaults), `tests/unit/generic-extract-stores.test.ts` (short order numbers).
+
 Refactor complete (Phases A–D). Still open from before: reading real return/pickup/refund emails needs sample emails (store templates), late-refund follow-ups, monthly summary.
 
 ## Next: Phase 7 — Launch

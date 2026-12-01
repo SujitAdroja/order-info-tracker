@@ -159,6 +159,24 @@ describe("genericExtract on real store email shapes", () => {
     expect(o.confidence).toBeGreaterThanOrEqual(LOW_CONFIDENCE);
   });
 
+  it("Shopify's short order numbers (#1042), but only after a #", () => {
+    const read = (subject: string, body = shopifyTable) =>
+      genericExtract({
+        ...base,
+        type: "order_confirmation",
+        body,
+        emailDate: "2026-11-22",
+        subject,
+      }).external_order_id;
+    expect(read("Order #1042 confirmed")).toBe("1042");
+    expect(read("Order no: #1042 confirmed")).toBe("1042");
+    // Too short, or no "#": not an order number.
+    expect(read("Order #104 confirmed", "Thank you")).toBeNull();
+    expect(read("Your order 2026 summary", "Thank you")).toBeNull();
+    // A longer number still wins as before.
+    expect(read("Order #U881542 confirmed")).toBe("U881542");
+  });
+
   it("stays below the review threshold when something is missing", () => {
     const o = genericExtract({
       ...base,

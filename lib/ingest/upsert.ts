@@ -14,7 +14,7 @@ import {
   type ReviewReason,
 } from "@/lib/ingest/merge";
 import type { ParsedOrder } from "@/lib/ingest/types";
-import { applyReturnStep } from "@/lib/purchases/journey";
+import { applyReturnStep, paidValues } from "@/lib/purchases/journey";
 import type { Tx } from "@/lib/db";
 import type { PurchaseEventInput } from "@/lib/purchases/events";
 import { recordEvents } from "@/lib/purchases/record-events";
@@ -254,6 +254,10 @@ export async function applyOrder(
       }
       // Cancel / return / refund emails: walk each item along its journey.
       const on = args.emailDate ?? args.today;
+      const shares = paidValues(existingRow!.items, existingRow!.totalAmount);
+      const paidOf = new Map(
+        existingRow!.items.map((i, n) => [i.id, shares[n]]),
+      );
       for (const change of plan.itemSteps) {
         let item = change.id
           ? existingRow!.items.find((i) => i.id === change.id)
@@ -271,7 +275,7 @@ export async function applyOrder(
             .returning();
         }
         if (!item) continue;
-        let current = item;
+        let current = { ...item, paidValue: paidOf.get(item.id) ?? null };
         let patch: Partial<typeof item> = {};
         for (const step of change.steps) {
           const res = applyReturnStep(current, {

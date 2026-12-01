@@ -27,7 +27,7 @@ export function ReviewCallout({
     <div
       role="note"
       data-testid="review-callout"
-      className="grid gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+      className="grid gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-400/30 dark:bg-amber-400/15 dark:text-amber-100"
     >
       <p className="font-medium">
         {onlyWindow

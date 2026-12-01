@@ -16,37 +16,44 @@ async function check(page: Page, name: string) {
   expect(summary, summary.join("\n")).toEqual([]);
 }
 
-test("public pages have no WCAG A/AA violations", async ({ page }) => {
-  for (const path of ["/", "/login", "/privacy", "/terms"]) {
-    await page.goto(path);
-    await page.waitForLoadState("domcontentloaded");
-    await check(page, path);
-  }
-});
+// Both themes: the device asks for light or dark, and "System" follows it.
+for (const colorScheme of ["light", "dark"] as const) {
+  test.describe(`${colorScheme} theme`, () => {
+    test.use({ colorScheme });
 
-test("app pages have no WCAG A/AA violations", async ({ page }) => {
-  await signUp(page);
-  await page.goto("/add");
-  await page.getByLabel("Store").fill("Amazon.in");
-  await page.getByLabel("Order date").fill("2026-11-20");
-  await page.getByLabel("Item name").fill("Kettle");
-  await page.getByRole("button", { name: "Save purchase" }).click();
-  await expect(page).toHaveURL(/\/purchases\/[0-9a-f-]{36}$/);
-  await check(page, "purchase detail");
+    test("public pages have no WCAG A/AA violations", async ({ page }) => {
+      for (const path of ["/", "/login", "/privacy", "/terms"]) {
+        await page.goto(path);
+        await page.waitForLoadState("domcontentloaded");
+        await check(page, path);
+      }
+    });
 
-  for (const path of [
-    "/dashboard",
-    "/dashboard?tab=returns",
-    "/dashboard?tab=review",
-    "/add",
-    "/settings",
-    "/onboarding",
-    "/add/review?share=00000000-0000-0000-0000-000000000000",
-    "/add/review?share_error=1",
-  ]) {
-    await page.goto(path);
-    await page.waitForLoadState("domcontentloaded");
-    await page.waitForTimeout(500); // let client components settle
-    await check(page, path);
-  }
-});
+    test("app pages have no WCAG A/AA violations", async ({ page }) => {
+      await signUp(page);
+      await page.goto("/add");
+      await page.getByLabel("Store").fill("Amazon.in");
+      await page.getByLabel("Order date").fill("2026-11-20");
+      await page.getByLabel("Item name").fill("Kettle");
+      await page.getByRole("button", { name: "Save purchase" }).click();
+      await expect(page).toHaveURL(/\/purchases\/[0-9a-f-]{36}$/);
+      await check(page, "purchase detail");
+
+      for (const path of [
+        "/dashboard",
+        "/dashboard?tab=returns",
+        "/dashboard?tab=review",
+        "/add",
+        "/settings",
+        "/onboarding",
+        "/add/review?share=00000000-0000-0000-0000-000000000000",
+        "/add/review?share_error=1",
+      ]) {
+        await page.goto(path);
+        await page.waitForLoadState("domcontentloaded");
+        await page.waitForTimeout(500); // let client components settle
+        await check(page, path);
+      }
+    });
+  });
+}

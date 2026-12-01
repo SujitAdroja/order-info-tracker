@@ -11,6 +11,7 @@ import { LogoutButton } from "@/components/settings/logout-button";
 import { RegenerateAddressButton } from "@/components/settings/regenerate-address-button";
 import { YourData } from "@/components/settings/your-data";
 import { ReminderSettingsForm } from "@/components/settings/reminder-settings-form";
+import { ThemeSwitch } from "@/components/theme-switch";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { env } from "@/lib/env";
@@ -91,6 +92,21 @@ async function SettingsContent() {
               emailRemindersEnabled: user.emailRemindersEnabled,
               defaultCurrency: user.defaultCurrency,
             }}
+          />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Appearance</CardTitle>
+        </CardHeader>
+        <CardContent className="grid gap-3 text-sm">
+          <p className="text-muted-foreground">
+            System follows your phone or computer&apos;s setting.
+          </p>
+          <ThemeSwitch
+            labels
+            className="w-full sm:w-auto sm:justify-self-start"
           />
         </CardContent>
       </Card>

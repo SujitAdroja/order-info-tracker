@@ -119,7 +119,7 @@ async function PurchaseContent({
 
       <section
         aria-labelledby="deadlines"
-        className="grid gap-3 rounded-xl border p-4"
+        className="grid gap-3 rounded-xl border bg-card p-4"
       >
         <h2 id="deadlines" className="font-medium">
           Deadlines
@@ -295,7 +295,7 @@ function ItemRow({
 
   return (
     <li
-      className="grid gap-1 rounded-xl border p-4 text-sm"
+      className="grid gap-1 rounded-xl border bg-card p-4 text-sm"
       data-testid="item-row"
     >
       <div className="flex items-start justify-between gap-3">

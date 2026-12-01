@@ -34,7 +34,7 @@ export function UnsavedSharesBanner() {
     <div
       role="status"
       data-testid="unsaved-shares"
-      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-100"
     >
       <span className="flex items-center gap-2">
         <InboxIcon aria-hidden className="size-4" />

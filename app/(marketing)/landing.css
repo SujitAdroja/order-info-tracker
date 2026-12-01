@@ -9,6 +9,18 @@
   --amber: #b26a00;
   --amber-wash: #fdf1dc;
   --loop: 12s;
+  --lp-ring-1: #ecf6f3;
+  --lp-ring-2: #d9eee8;
+  --lp-ring-3: #c3e5db;
+}
+
+/* Dark: the rings become a soft mint glow instead of bright discs. */
+.dark .lp-phone {
+  --lp-ring-1: oklch(0.78 0.13 170 / 5%);
+  --lp-ring-2: oklch(0.78 0.13 170 / 8%);
+  --lp-ring-3: oklch(0.78 0.13 170 / 12%);
+  --amber: oklch(0.85 0.13 80);
+  --amber-wash: oklch(0.8 0.14 75 / 15%);
 }
 
 /* ---------- Hero phone: an order moving to "Return by" ---------- */

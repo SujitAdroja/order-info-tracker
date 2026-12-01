@@ -3,8 +3,9 @@ import { countdown, type CountdownTone } from "@/lib/deadlines/countdown";
 import { cn } from "@/lib/utils";
 
 const TONE: Record<CountdownTone, string> = {
-  danger: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200",
-  warning: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
+  danger: "bg-red-100 text-red-800 dark:bg-red-400/15 dark:text-red-200",
+  warning:
+    "bg-amber-100 text-amber-900 dark:bg-amber-400/15 dark:text-amber-200",
   neutral: "bg-muted text-foreground",
   closed: "bg-muted text-foreground/80",
 };

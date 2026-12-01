@@ -47,7 +47,7 @@ export function GmailCode({ initial }: { initial: State }) {
     return (
       <p
         role="status"
-        className="flex items-center gap-2 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100"
+        className="flex items-center gap-2 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:bg-emerald-400/15 dark:text-emerald-100"
       >
         <CheckCircle2Icon aria-hidden className="size-4" />
         Gmail forwarding is working. We received an auto-forwarded email.

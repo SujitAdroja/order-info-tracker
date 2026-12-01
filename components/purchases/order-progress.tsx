@@ -86,7 +86,7 @@ export function OrderProgress({
       aria-labelledby="order-progress"
       data-testid="order-progress"
       data-stage={stage}
-      className="grid gap-4 rounded-xl border p-4"
+      className="grid gap-4 rounded-xl border bg-card p-4"
     >
       <h2 id="order-progress" className="font-medium">
         Order progress

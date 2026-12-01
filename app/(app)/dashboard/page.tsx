@@ -157,7 +157,7 @@ async function DashboardContent({
         <Link
           href="/dashboard?tab=review"
           data-testid="review-banner"
-          className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+          className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 hover:bg-amber-100 dark:border-amber-400/30 dark:bg-amber-400/15 dark:text-amber-100 dark:hover:bg-amber-400/25"
         >
           {reviewEmails.length === 1
             ? "1 email needs you: we couldn't match it to an order."

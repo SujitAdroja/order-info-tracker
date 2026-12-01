@@ -490,10 +490,11 @@ export default function LandingPage({ searchParams }: PageProps<"/">) {
 }
 
 /** Concentric circles behind the hero phone, lightest on the outside. */
+/** Colours live in landing.css (--lp-ring-*) so dark mode can soften them. */
 const RINGS = [
-  { size: "150%", color: "#ecf6f3" },
-  { size: "118%", color: "#d9eee8" },
-  { size: "86%", color: "#c3e5db" },
+  { size: "150%", color: "var(--lp-ring-1)" },
+  { size: "118%", color: "var(--lp-ring-2)" },
+  { size: "86%", color: "var(--lp-ring-3)" },
 ];
 
 /** A phone showing an order go from Ordered to a return reminder. */

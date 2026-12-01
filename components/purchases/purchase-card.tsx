@@ -30,7 +30,7 @@ export function PurchaseCard({
       <Link
         href={`/purchases/${p.id}`}
         data-testid="purchase-card"
-        className="grid gap-2 rounded-xl border p-4 transition-colors hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+        className="grid gap-2 rounded-xl border bg-card p-4 transition-colors hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
       >
         <div className="flex items-start justify-between gap-3">
           <span className="font-medium break-words">{p.title}</span>
@@ -60,7 +60,7 @@ export function PurchaseCard({
           {assumedDelivered ? (
             <span
               data-testid="assumed-delivered"
-              className={`${chip} bg-amber-100 font-medium text-amber-900`}
+              className={`${chip} bg-amber-100 font-medium text-amber-900 dark:bg-amber-400/15 dark:text-amber-200`}
             >
               Arrived {formatISODate(expected!, "d MMM")}? Confirm
             </span>
@@ -90,7 +90,7 @@ export function PurchaseCard({
           {p.needsReview && tab !== "history" ? (
             <span
               data-testid="check-details"
-              className={`${chip} bg-amber-100 font-medium text-amber-900`}
+              className={`${chip} bg-amber-100 font-medium text-amber-900 dark:bg-amber-400/15 dark:text-amber-200`}
             >
               Check details
             </span>

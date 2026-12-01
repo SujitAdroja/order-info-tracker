@@ -33,8 +33,8 @@ export function OrderStageChip({
       className={cn(
         "inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-xs font-medium whitespace-nowrap",
         late
-          ? "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200"
-          : "bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200",
+          ? "bg-amber-100 text-amber-900 dark:bg-amber-400/15 dark:text-amber-200"
+          : "bg-sky-100 text-sky-900 dark:bg-sky-400/15 dark:text-sky-200",
       )}
     >
       <TruckIcon aria-hidden className="size-3.5" />

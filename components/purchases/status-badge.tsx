@@ -11,8 +11,8 @@ const LABEL: Record<PurchaseStatus, string> = {
 
 const STYLE: Record<PurchaseStatus, string> = {
   active: "bg-primary/10 text-primary",
-  returned: "bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200",
-  kept: "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200",
+  returned: "bg-sky-100 text-sky-900 dark:bg-sky-400/15 dark:text-sky-200",
+  kept: "bg-emerald-100 text-emerald-900 dark:bg-emerald-400/15 dark:text-emerald-200",
   cancelled: "bg-muted text-foreground/80",
   expired: "bg-muted text-foreground/80",
 };

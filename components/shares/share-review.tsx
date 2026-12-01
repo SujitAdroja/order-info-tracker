@@ -328,7 +328,7 @@ function Notice({
       className={cn(
         "grid gap-3 rounded-xl border p-4",
         tone === "warning" &&
-          "border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/40",
+          "border-amber-300 bg-amber-50 dark:border-amber-400/30 dark:bg-amber-400/10",
       )}
     >
       <h2 className="flex items-center gap-2 font-medium">

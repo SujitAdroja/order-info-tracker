@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { DesktopNav, MobileTabBar } from "@/components/app-nav";
 import { OfflineBanner } from "@/components/pwa/offline-banner";
 import { OfflineDataSync } from "@/components/pwa/offline-data-sync";
+import { ThemeSwitch } from "@/components/theme-switch";
 import { TimezoneSync } from "@/components/timezone-sync";
 import { getCurrentUser } from "@/lib/session";
 
@@ -22,7 +23,10 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
           <Link href="/dashboard" className="font-semibold tracking-tight">
             KeepTrack
           </Link>
-          <DesktopNav />
+          <div className="flex items-center gap-3">
+            <DesktopNav />
+            <ThemeSwitch className="hidden md:inline-flex" />
+          </div>
         </div>
       </header>
 

@@ -28,7 +28,7 @@ export function ReviewList({ emails }: { emails: ReviewEmail[] }) {
         <li
           key={e.id}
           data-testid="review-email"
-          className="grid gap-3 rounded-xl border p-4 text-sm"
+          className="grid gap-3 rounded-xl border bg-card p-4 text-sm"
         >
           <EmailSummary email={e} />
           <ReviewActions

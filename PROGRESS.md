@@ -494,6 +494,23 @@ Checked on a live Urbano Fashion (Shopify) order confirmation: read completely w
 
 Tests: `tests/unit/journey.test.ts` (paid shares, refund defaults), `tests/unit/generic-extract-stores.test.ts` (short order numbers).
 
+Deployed 2026-12-01 (`f608938`).
+
+## Light and dark themes ✅ (2026-12-01)
+
+| Item                                                                                                                                                        | Where                                                                                |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Theme provider (`next-themes`, already a dependency): class on `<html>`, set before first paint; Light / Dark / System, default System; saved on the device | `components/theme-provider.tsx`, `app/layout.tsx`                                    |
+| Switch: icon pill at the top right on desktop; labelled "Appearance" card in Settings (phones)                                                              | `components/theme-switch.tsx`, `app/(app)/layout.tsx`, `app/(app)/settings/page.tsx` |
+| Dark palette: blue-teal ink, lifted cards, mint primary; native controls dark (`color-scheme`); browser bar colour per device setting                       | `app/globals.css`, `app/layout.tsx`                                                  |
+| Status chips and banners: translucent tints in dark; dashboard card chips and the Review banner hover got dark variants                                     | `components/purchases/*`, `components/shares/*`, dashboard                           |
+| Panels use `bg-card` (same as the page in light, lifted in dark)                                                                                            | purchase card, item rows, order progress, deadlines, Review list                     |
+| Landing hero rings and reminder chip follow the theme (light unchanged)                                                                                     | `app/(marketing)/landing.css`, `app/(marketing)/page.tsx`                            |
+
+Not themed: the offline page drawn by the service worker and the global error page (plain fallbacks).
+
+Tests: `tests/e2e/theme.spec.ts` (System follows the device, a saved choice wins and survives reloads, top bar on desktop, Settings on phones); `tests/e2e/a11y.spec.ts` now runs every page in light and dark.
+
 Refactor complete (Phases A–D). Still open from before: reading real return/pickup/refund emails needs sample emails (store templates), late-refund follow-ups, monthly summary.
 
 ## Next: Phase 7 — Launch

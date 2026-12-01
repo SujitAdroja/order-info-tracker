@@ -48,6 +48,31 @@ const inList = (column: string, values: readonly string[]) =>
 // Enumerations (kept as text + CHECK so adding values is a cheap migration)
 // ---------------------------------------------------------------------------
 
+/** Where an inbound email came from: forwarded to us, or read from a connected Gmail. */
+export const INBOUND_SOURCES = ["forward", "gmail"] as const;
+export type InboundSource = (typeof INBOUND_SOURCES)[number];
+
+export const EMAIL_PROVIDERS = ["gmail"] as const;
+export const EMAIL_CONNECTION_STATUSES = [
+  "connected",
+  "expired", // refresh failed: the user must reconnect
+  "revoked", // access removed at Google
+  "disconnected",
+] as const;
+export type EmailConnectionStatus = (typeof EMAIL_CONNECTION_STATUSES)[number];
+export const SYNC_JOB_TYPES = ["historical", "incremental"] as const;
+export const IMPORT_PERIODS = ["6_months", "all"] as const;
+export type ImportPeriod = (typeof IMPORT_PERIODS)[number];
+export const SYNC_JOB_STATUSES = [
+  "queued",
+  "running",
+  "completed",
+  "partially_completed",
+  "failed",
+  "cancelled",
+] as const;
+export type SyncJobStatus = (typeof SYNC_JOB_STATUSES)[number];
+
 export const INBOUND_STATUSES = [
   "pending",
   "processing",
@@ -269,9 +294,21 @@ export const inboundEmails = pgTable(
       .notNull()
       .defaultNow(),
     processedAt: timestamp("processed_at", { withTimezone: true }),
+    /** forward (our address) or gmail (a connected mailbox). */
+    source: text("source", { enum: INBOUND_SOURCES })
+      .notNull()
+      .default("forward"),
+    /** The Gmail import or sync run that found it. */
+    syncJobId: uuid("sync_job_id").references(() => emailSyncJobs.id, {
+      onDelete: "set null",
+    }),
   },
   (t) => [
     check("inbound_emails_status_check", inList("status", INBOUND_STATUSES)),
+    check("inbound_emails_source_check", inList("source", INBOUND_SOURCES)),
+    index("inbound_emails_sync_job_id_idx")
+      .on(t.syncJobId)
+      .where(sql`${t.syncJobId} is not null`),
     check(
       "inbound_emails_review_reason_check",
       sql`review_reason is null or ${inList("review_reason", EMAIL_REVIEW_REASONS)}`,
@@ -669,6 +706,106 @@ export const rateLimits = pgTable("rate_limits", {
 });
 
 // ---------------------------------------------------------------------------
+// Connected email (Gmail): optional, one account per user
+// ---------------------------------------------------------------------------
+
+export const emailConnections = pgTable(
+  "email_connections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    provider: text("provider", { enum: EMAIL_PROVIDERS })
+      .notNull()
+      .default("gmail"),
+    /** The Google account id (`sub`), stable across address changes. */
+    providerAccountId: text("provider_account_id").notNull(),
+    emailAddress: text("email_address").notNull(),
+    /** AES-256-GCM; deleted on disconnect. Never sent to the browser. */
+    encryptedAccessToken: bytea("encrypted_access_token"),
+    encryptedRefreshToken: bytea("encrypted_refresh_token"),
+    tokenExpiresAt: timestamp("token_expires_at", { withTimezone: true }),
+    scopes: text("scopes").notNull(),
+    status: text("status", { enum: EMAIL_CONNECTION_STATUSES })
+      .notNull()
+      .default("connected"),
+    /** Ongoing sync is opt-in. */
+    syncEnabled: boolean("sync_enabled").notNull().default(false),
+    lastHistoryId: text("last_history_id"),
+    lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
+    /** A safe code only (never email content). */
+    lastSyncStatus: text("last_sync_status"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    disconnectedAt: timestamp("disconnected_at", { withTimezone: true }),
+  },
+  (t) => [
+    check(
+      "email_connections_provider_check",
+      inList("provider", EMAIL_PROVIDERS),
+    ),
+    check(
+      "email_connections_status_check",
+      inList("status", EMAIL_CONNECTION_STATUSES),
+    ),
+    // One connected mailbox per user; disconnected rows stay for the record.
+    uniqueIndex("email_connections_one_active_idx")
+      .on(t.userId)
+      .where(sql`${t.disconnectedAt} is null`),
+  ],
+);
+
+export const emailSyncJobs = pgTable(
+  "email_sync_jobs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => emailConnections.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    jobType: text("job_type", { enum: SYNC_JOB_TYPES }).notNull(),
+    selectedPeriod: text("selected_period", { enum: IMPORT_PERIODS }),
+    dateFrom: date("date_from"),
+    dateTo: date("date_to"),
+    status: text("status", { enum: SYNC_JOB_STATUSES })
+      .notNull()
+      .default("queued"),
+    totalCandidates: integer("total_candidates").notNull().default(0),
+    processedCount: integer("processed_count").notNull().default(0),
+    /** Orders created. */
+    importedCount: integer("imported_count").notNull().default(0),
+    /** Existing orders updated. */
+    updatedCount: integer("updated_count").notNull().default(0),
+    reviewCount: integer("review_count").notNull().default(0),
+    skippedCount: integer("skipped_count").notNull().default(0),
+    failedCount: integer("failed_count").notNull().default(0),
+    nextPageToken: text("next_page_token"),
+    initialHistoryId: text("initial_history_id"),
+    /** A safe code only (never email content or credentials). */
+    errorSummary: text("error_summary"),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("email_sync_jobs_type_check", inList("job_type", SYNC_JOB_TYPES)),
+    check(
+      "email_sync_jobs_period_check",
+      sql`selected_period is null or ${inList("selected_period", IMPORT_PERIODS)}`,
+    ),
+    check("email_sync_jobs_status_check", inList("status", SYNC_JOB_STATUSES)),
+    // Never two imports or syncs at once for one mailbox.
+    uniqueIndex("email_sync_jobs_one_active_idx")
+      .on(t.connectionId)
+      .where(sql`${t.status} in ('queued', 'running')`),
+    index("email_sync_jobs_user_id_idx").on(t.userId),
+  ],
+);
+
+// ---------------------------------------------------------------------------
 // Relations (for nested `with` queries)
 // ---------------------------------------------------------------------------
 
@@ -704,5 +841,17 @@ export const purchaseItemsRelations = relations(purchaseItems, ({ one }) => ({
   purchase: one(purchases, {
     fields: [purchaseItems.purchaseId],
     references: [purchases.id],
+  }),
+}));
+
+export const emailConnectionsRelations = relations(
+  emailConnections,
+  ({ many }) => ({ jobs: many(emailSyncJobs) }),
+);
+
+export const emailSyncJobsRelations = relations(emailSyncJobs, ({ one }) => ({
+  connection: one(emailConnections, {
+    fields: [emailSyncJobs.connectionId],
+    references: [emailConnections.id],
   }),
 }));

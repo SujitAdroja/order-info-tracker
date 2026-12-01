@@ -2,7 +2,7 @@
 
 > **Working name:** `KeepTrack` (rename freely — search/replace).
 > **Audience:** This document is the build spec for Claude (or any engineer). Follow it phase by phase.
-> **Philosophy:** Keep it simple. One Next.js app, one Postgres database, no microservices. Privacy-first: **we never ask for inbox access.**
+> **Philosophy:** Keep it simple. One Next.js app, one Postgres database, no microservices. Privacy-first: **we never ask for inbox access** unless the user opts in to Connected Email Import (optional Gmail read-only connection, added 1 Dec 2026; see `CONNECTED_EMAIL_PLAN.md`).
 
 ---
 
@@ -699,6 +699,10 @@ To build when this stage starts:
 **Accept:** a kept electronics item shows under "Under warranty" with the right end date, gets W-30/W-7
 reminders, and leaves the tab when its warranty ends or it's returned.
 
+### Phase 9 — Connected Email Import (Gmail, optional) 🟡 (added 2026-12-01)
+
+Full plan and checklist: `CONNECTED_EMAIL_PLAN.md`. Phase 1 (connection foundation) built and tested locally; Phase 2 historical import, Phase 3 hardening, Phase 4 optional sync, Phase 5 production readiness (Google verification + CASA) to follow.
+
 ### Phase 4 — Receipts & documents (optional; build only when requested)
 **Status:** on hold — moved to the end on 2026-11-26; we'll decide later whether to build it. The
 upload/review part was built on 2026-11-26 for **Share screenshots to the app** (see `PROGRESS.md`).
@@ -751,7 +755,7 @@ SENTRY_DSN=
 
 ## 15. Out of scope (do not build now)
 
-- Gmail/Outlook OAuth inbox access
+- Outlook / IMAP inbox access (Gmail is the optional Connected Email Import, see `CONNECTED_EMAIL_PLAN.md`)
 - SMS reading, bank/UPI integrations
 - Native iOS/Android apps (PWA only; TWA wrapper later)
 - WhatsApp reminders

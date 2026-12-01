@@ -14,11 +14,25 @@ import { ReminderSettingsForm } from "@/components/settings/reminder-settings-fo
 import { ThemeSwitch } from "@/components/theme-switch";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { env } from "@/lib/env";
+import { getConnection } from "@/lib/email-connections/connections";
+import { env, gmailImportEnabled } from "@/lib/env";
 import { getCurrentUser } from "@/lib/session";
 import { ensureForwardingAddress } from "@/lib/users";
 
 export const metadata: Metadata = { title: "Settings" };
+
+/**
+ * The timezone choices, built on the server only. Node and browsers ship
+ * different lists (e.g. Node may say Asia/Calcutta where Chrome says
+ * Asia/Kolkata); computing it in the form made server and browser disagree.
+ */
+function timeZoneOptions(current: string): string[] {
+  const all =
+    typeof Intl.supportedValuesOf === "function"
+      ? Intl.supportedValuesOf("timeZone")
+      : [];
+  return all.includes(current) ? all : [current, ...all];
+}
 
 export default function SettingsPage() {
   return (
@@ -45,6 +59,7 @@ export default function SettingsPage() {
 async function SettingsContent() {
   const user = await getCurrentUser();
   const address = await ensureForwardingAddress(user.id);
+  const gmail = gmailImportEnabled() ? await getConnection(user.id) : null;
 
   return (
     <>
@@ -86,6 +101,7 @@ async function SettingsContent() {
         </CardHeader>
         <CardContent>
           <ReminderSettingsForm
+            zones={timeZoneOptions(user.timezone)}
             initial={{
               reminderHour: user.reminderHour,
               timezone: user.timezone,
@@ -140,6 +156,32 @@ async function SettingsContent() {
           </Link>
         </CardContent>
       </Card>
+
+      {gmailImportEnabled() ? (
+        <Card data-testid="connected-email-card">
+          <CardHeader>
+            <CardTitle>Connected email</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-3 text-sm">
+            <p className="text-muted-foreground">
+              {gmail
+                ? gmail.status === "connected"
+                  ? `Gmail connected: ${gmail.emailAddress}`
+                  : `Gmail access ended for ${gmail.emailAddress}: reconnect to keep importing.`
+                : "Optional: connect Gmail (read-only) to import your past order emails."}
+            </p>
+            <Link
+              href="/settings/email"
+              className={buttonVariants({
+                variant: "outline",
+                className: "justify-self-start",
+              })}
+            >
+              {gmail ? "Manage connected email" : "Connect Gmail"}
+            </Link>
+          </CardContent>
+        </Card>
+      ) : null}
 
       {process.env.NODE_ENV !== "production" && (
         <Card>

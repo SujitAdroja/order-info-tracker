@@ -50,6 +50,21 @@ export const envSchema = z
     INBOUND_WEBHOOK_USER: optionalString,
     INBOUND_WEBHOOK_PASSWORD: optionalString,
 
+    // Connected email (Gmail import): optional; hidden unless both are set.
+    // Separate from AUTH_GOOGLE_*: signing in with Google never reads mail.
+    GMAIL_OAUTH_CLIENT_ID: optionalString,
+    GMAIL_OAUTH_CLIENT_SECRET: optionalString,
+    // Overridable for tests (a local mock of Google).
+    GOOGLE_OAUTH_AUTHORIZE_URL: optionalString
+      .pipe(z.url().optional())
+      .transform((v) => v ?? "https://accounts.google.com/o/oauth2/v2/auth"),
+    GOOGLE_OAUTH_BASE_URL: optionalString
+      .pipe(z.url().optional())
+      .transform((v) => v ?? "https://oauth2.googleapis.com"),
+    GMAIL_API_BASE_URL: optionalString
+      .pipe(z.url().optional())
+      .transform((v) => v ?? "https://gmail.googleapis.com"),
+
     // LLM (Phase 3+)
     ANTHROPIC_API_KEY: optionalString,
     // Haiku tier per the plan (Section 3). Overridable without a code change.
@@ -104,6 +119,18 @@ export const envSchema = z
         code: "custom",
         path: ["AUTH_GOOGLE_ID"],
         message: "Set both AUTH_GOOGLE_ID and AUTH_GOOGLE_SECRET, or neither",
+      });
+    }
+    const gmailPair = [
+      env.GMAIL_OAUTH_CLIENT_ID,
+      env.GMAIL_OAUTH_CLIENT_SECRET,
+    ];
+    if (gmailPair.filter(Boolean).length === 1) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["GMAIL_OAUTH_CLIENT_ID"],
+        message:
+          "Set both GMAIL_OAUTH_CLIENT_ID and GMAIL_OAUTH_CLIENT_SECRET, or neither",
       });
     }
     if (env.NODE_ENV === "production") {
@@ -182,4 +209,14 @@ export function llmEnabled(): boolean {
 export function googleAuthEnabled(): boolean {
   const e = env();
   return Boolean(e.AUTH_GOOGLE_ID && e.AUTH_GOOGLE_SECRET);
+}
+
+/** Connected email (Gmail import) needs its OAuth client and the encryption key. */
+export function gmailImportEnabled(): boolean {
+  const e = env();
+  return Boolean(
+    e.GMAIL_OAUTH_CLIENT_ID &&
+    e.GMAIL_OAUTH_CLIENT_SECRET &&
+    e.DATA_ENCRYPTION_KEY,
+  );
 }

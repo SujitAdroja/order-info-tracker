@@ -112,6 +112,7 @@ test("full journey: email → purchase → returned → export → delete leaves
     expect(Object.keys(files).sort()).toEqual([
       "README.txt",
       "account.json",
+      "connected_email.json",
       "email_history.csv",
       "items.csv",
       "order_history.csv",
@@ -258,4 +259,44 @@ test("legal pages, export needs a session, unknown pages show a 404", async ({
   await expect(
     page.getByRole("heading", { name: "Page not found" }),
   ).toBeVisible();
+});
+
+test("Settings renders the same on server and browser (no hydration errors)", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("console", (m) => {
+    if (m.type() === "error" && /hydrat/i.test(m.text())) errors.push(m.text());
+  });
+  page.on("pageerror", (e) => {
+    if (/hydrat/i.test(e.message)) errors.push(e.message);
+  });
+  // Like the owner's browser: its timezone list has Asia/Kolkata, while
+  // Node's (on the server) has only the older Asia/Calcutta.
+  await page.addInitScript(() => {
+    const original = Intl.supportedValuesOf;
+    Intl.supportedValuesOf = ((key: Parameters<typeof original>[0]) => {
+      const list = original(key);
+      return key === "timeZone" && !list.includes("Asia/Kolkata")
+        ? [...list, "Asia/Kolkata"].sort()
+        : list;
+    }) as typeof original;
+  });
+  const email = await signUp(page);
+  // The owner's case: saved as Asia/Kolkata, a name Node's list lacks
+  // (it has Asia/Calcutta) while Chrome's has it.
+  const sql = db();
+  try {
+    await sql`update users set timezone = 'Asia/Kolkata', timezone_detected = true, reminder_hour = 18
+              where email = ${email}`;
+  } finally {
+    await sql.end();
+  }
+  await settingsReady(page);
+  await expect(page.getByLabel("Timezone")).toHaveValue("Asia/Kolkata");
+  await expect(
+    page.getByLabel("Send reminders at").locator("option:checked"),
+  ).toHaveText("6:00 PM");
+  await page.waitForTimeout(1000); // let hydration finish
+  expect(errors).toEqual([]);
 });

@@ -166,6 +166,14 @@ Last updated: 1 Dec 2026 (production: `f608938`).
 - [ ] Monitoring: how many emails are read fully, how many go to Review, reminder delivery rate, AI cost per day
 - [ ] Landing page waitlist / sign-up flow
 
+### Connected Email Import (Gmail), planned: see `CONNECTED_EMAIL_PLAN.md`
+
+- [ ] Connect one Gmail account (Google OAuth, read-only, optional, disconnect any time)
+- [ ] Import past orders: last 6 months or all history, only after you confirm; progress and summary
+- [ ] Imported emails go through the same reading, matching and Review as forwarded ones (no duplicates)
+- [ ] Optional ongoing sync for new order emails (off by default)
+- [ ] Before others can use it: Google verification and security assessment for the Gmail permission
+
 ### Reading more emails better
 
 - [ ] Store-specific readers for Amazon, Flipkart, Myntra, AJIO, Nykaa, Croma, Meesho (needs 3+ real emails each, personal details removed)

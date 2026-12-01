@@ -14,7 +14,9 @@ export type AuditAction =
   | "forwarding.regenerate"
   | "settings.update"
   | "push.subscribe"
-  | "push.unsubscribe";
+  | "push.unsubscribe"
+  | "gmail.connect"
+  | "gmail.disconnect";
 
 export async function audit(
   userId: string | null,

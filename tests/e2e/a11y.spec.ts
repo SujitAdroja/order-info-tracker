@@ -45,6 +45,7 @@ for (const colorScheme of ["light", "dark"] as const) {
         "/dashboard?tab=review",
         "/add",
         "/settings",
+        "/settings/email",
         "/onboarding",
         "/add/review?share=00000000-0000-0000-0000-000000000000",
         "/add/review?share_error=1",

@@ -4,6 +4,8 @@ import { strToU8, zipSync } from "fflate";
 import { getDb } from "@/lib/db";
 import {
   auditLog,
+  emailConnections,
+  emailSyncJobs,
   forwardingAddresses,
   inboundEmails,
   purchaseEvents,
@@ -18,6 +20,7 @@ import { env } from "@/lib/env";
 import { toCsv } from "@/lib/csv";
 import { formatForwardingAddress } from "@/lib/forwarding";
 import { ensureForwardingAddress } from "@/lib/users";
+import { revokeAllForUser } from "@/lib/email-connections/connections";
 
 // ---------------------------------------------------------------------------
 // EC-ACC-05: export
@@ -81,10 +84,47 @@ export async function exportUserData(userId: string): Promise<Uint8Array> {
       emailType: inboundEmails.emailType,
       status: inboundEmails.status,
       purchaseId: inboundEmails.purchaseId,
+      source: inboundEmails.source,
     })
     .from(inboundEmails)
     .where(eq(inboundEmails.userId, userId))
     .orderBy(desc(inboundEmails.receivedAt));
+  // Connected Gmail: what we know about it, never the tokens.
+  const connectionRows = await db
+    .select({
+      id: emailConnections.id,
+      provider: emailConnections.provider,
+      emailAddress: emailConnections.emailAddress,
+      status: emailConnections.status,
+      scopes: emailConnections.scopes,
+      syncEnabled: emailConnections.syncEnabled,
+      lastSyncedAt: emailConnections.lastSyncedAt,
+      createdAt: emailConnections.createdAt,
+      disconnectedAt: emailConnections.disconnectedAt,
+    })
+    .from(emailConnections)
+    .where(eq(emailConnections.userId, userId))
+    .orderBy(asc(emailConnections.createdAt));
+  const jobRows = await db
+    .select({
+      connectionId: emailSyncJobs.connectionId,
+      jobType: emailSyncJobs.jobType,
+      selectedPeriod: emailSyncJobs.selectedPeriod,
+      dateFrom: emailSyncJobs.dateFrom,
+      dateTo: emailSyncJobs.dateTo,
+      status: emailSyncJobs.status,
+      processedCount: emailSyncJobs.processedCount,
+      importedCount: emailSyncJobs.importedCount,
+      updatedCount: emailSyncJobs.updatedCount,
+      reviewCount: emailSyncJobs.reviewCount,
+      skippedCount: emailSyncJobs.skippedCount,
+      failedCount: emailSyncJobs.failedCount,
+      createdAt: emailSyncJobs.createdAt,
+      completedAt: emailSyncJobs.completedAt,
+    })
+    .from(emailSyncJobs)
+    .where(eq(emailSyncJobs.userId, userId))
+    .orderBy(asc(emailSyncJobs.createdAt));
   const devices = await db.$count(
     pushSubscriptions,
     eq(pushSubscriptions.userId, userId),
@@ -126,11 +166,19 @@ export async function exportUserData(userId: string): Promise<Uint8Array> {
         "reminders.csv       Scheduled and sent reminders",
         "order_history.csv   What happened to each order and when (from emails or by you)",
         "email_history.csv   Emails we received for you (metadata only; we never keep email content)",
+        "connected_email.json  Your connected Gmail and its imports (never the access keys)",
         "",
         "Dates are YYYY-MM-DD; times are UTC (ISO 8601).",
       ].join("\r\n"),
     ),
     "account.json": strToU8(JSON.stringify(account, null, 2)),
+    "connected_email.json": strToU8(
+      JSON.stringify(
+        { connections: connectionRows, imports: jobRows },
+        null,
+        2,
+      ),
+    ),
     "purchases.json": strToU8(JSON.stringify(purchasesJson, null, 2)),
     "purchases.csv": strToU8(
       toCsv(purchaseRows, [
@@ -212,6 +260,7 @@ export async function exportUserData(userId: string): Promise<Uint8Array> {
         "emailType",
         "status",
         "purchaseId",
+        "source",
       ]),
     ),
   };
@@ -229,6 +278,9 @@ export async function exportUserData(userId: string): Promise<Uint8Array> {
  */
 export async function deleteAccount(userId: string): Promise<void> {
   const db = getDb();
+  // Tell Google to forget a connected Gmail before the tokens are deleted
+  // (best effort: a Google outage never blocks deleting the account).
+  await revokeAllForUser(userId);
   await db.transaction(async (tx) => {
     const user = await tx.query.users.findFirst({
       where: eq(users.id, userId),

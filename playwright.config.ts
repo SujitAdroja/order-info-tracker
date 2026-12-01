@@ -26,6 +26,7 @@ export const E2E_SECRETS = {
 const vapid = webpush.generateVAPIDKeys();
 
 export const MOCK_RESEND_URL = "http://localhost:3199";
+export const MOCK_GOOGLE_URL = "http://localhost:3198";
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -50,6 +51,12 @@ export default defineConfig({
       timeout: 10_000,
     },
     {
+      command: "node tests/e2e/mocks/google-api.mjs",
+      url: MOCK_GOOGLE_URL,
+      reuseExistingServer: !process.env.CI,
+      timeout: 10_000,
+    },
+    {
       command: `npx next dev --port ${PORT}`,
       url: baseURL,
       reuseExistingServer: !process.env.CI,
@@ -61,6 +68,12 @@ export default defineConfig({
         E2E_MAGIC_LINK_DIR: MAGIC_LINK_DIR,
         ...E2E_SECRETS,
         RESEND_API_BASE_URL: MOCK_RESEND_URL,
+        // Connected email runs its real OAuth flow against a local mock.
+        GMAIL_OAUTH_CLIENT_ID: "e2e-gmail-client.apps.example",
+        GMAIL_OAUTH_CLIENT_SECRET: "e2e-gmail-secret",
+        GOOGLE_OAUTH_AUTHORIZE_URL: `${MOCK_GOOGLE_URL}/o/oauth2/v2/auth`,
+        GOOGLE_OAUTH_BASE_URL: MOCK_GOOGLE_URL,
+        GMAIL_API_BASE_URL: MOCK_GOOGLE_URL,
         VAPID_PUBLIC_KEY: vapid.publicKey,
         VAPID_PRIVATE_KEY: vapid.privateKey,
         VAPID_SUBJECT: "mailto:e2e@example.test",

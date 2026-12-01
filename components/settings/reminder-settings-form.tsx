@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { updateReminderSettingsAction } from "@/app/actions/notifications";
 import { OnlineButton } from "@/components/pwa/online-button";
@@ -12,17 +12,18 @@ const HOURS = Array.from({ length: 14 }, (_, i) => i + 8); // 08:00–21:00 (qui
 const selectClass =
   "h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30";
 
-function hourLabel(h: number) {
-  return new Date(2000, 0, 1, h).toLocaleTimeString([], {
-    hour: "numeric",
-    minute: "2-digit",
-  });
+/** "10:00 AM": fixed format, so the server and the browser render the same text. */
+export function hourLabel(h: number) {
+  return `${h % 12 || 12}:00 ${h < 12 ? "AM" : "PM"}`;
 }
 
 /** Settings → Reminders & preferences (F9). Hour/timezone changes reschedule (EC-DATE-08). */
 export function ReminderSettingsForm({
   initial,
+  zones,
 }: {
+  /** Built once on the server: the browser's own list can differ (hydration). */
+  zones: string[];
   initial: {
     reminderHour: number;
     timezone: string;
@@ -32,13 +33,6 @@ export function ReminderSettingsForm({
 }) {
   const [values, setValues] = useState(initial);
   const [pending, startTransition] = useTransition();
-  const zones = useMemo(() => {
-    const all =
-      typeof Intl.supportedValuesOf === "function"
-        ? Intl.supportedValuesOf("timeZone")
-        : [];
-    return all.includes(initial.timezone) ? all : [initial.timezone, ...all];
-  }, [initial.timezone]);
   const dirty =
     values.reminderHour !== initial.reminderHour ||
     values.timezone !== initial.timezone ||

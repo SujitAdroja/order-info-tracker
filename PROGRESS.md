@@ -513,4 +513,27 @@ Tests: `tests/e2e/theme.spec.ts` (System follows the device, a saved choice wins
 
 Refactor complete (Phases A–D). Still open from before: reading real return/pickup/refund emails needs sample emails (store templates), late-refund follow-ups, monthly summary.
 
+## Connected Email Import (Gmail): Phase 1, connection foundation ✅ (2026-12-01, local; not committed)
+
+Plan and full checklist: `CONNECTED_EMAIL_PLAN.md`. Approved by the owner: Google OAuth + Gmail API as a new external service (via `fetch`, no new packages); `inbound_emails` reused instead of a `processed_emails` table; four small changes to existing code (§4 of the plan).
+
+| Item                                                                                                                                                                                                                             | Where                                                                                                                 |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Migration 0009: `email_connections` (one active per user, partial unique index), `email_sync_jobs` (one queued/running per connection), `inbound_emails.source` + `sync_job_id`                                                  | `lib/db/schema.ts`, `drizzle/0009_email_connections.sql`                                                              |
+| OAuth: PKCE (S256), state in an encrypted httpOnly cookie (10 min, user-bound), code exchange, refresh, revoke, id_token → Google account id + email, Gmail scope must be granted                                                | `lib/email-connections/gmail/oauth.ts`                                                                                |
+| Connections: one Gmail per user (a different account is refused and its grant revoked; the same account reconnects), tokens AES-256-GCM, refresh failure → `expired`, disconnect (cancel jobs, drop tokens, revoke, keep orders) | `lib/email-connections/connections.ts`                                                                                |
+| Routes: connect (→ Google) and callback (→ Settings with a plain-words result)                                                                                                                                                   | `app/api/email-connections/gmail/{connect,callback}/route.ts`                                                         |
+| Settings → Connected email card; `/settings/email` page (explainer, status, reconnect, disconnect with confirmation)                                                                                                             | `app/(app)/settings/page.tsx`, `app/(app)/settings/email/page.tsx`, `components/settings/disconnect-gmail-button.tsx` |
+| Account deletion revokes Gmail first; export adds `connected_email.json` (no tokens) and a `source` column in the email history                                                                                                  | `lib/account.ts`                                                                                                      |
+| Forwarding's 50-emails-an-hour limit counts forwarded emails only                                                                                                                                                                | `lib/ingest/receive.ts`                                                                                               |
+| Env: `GMAIL_OAUTH_CLIENT_ID/SECRET` (feature hidden when unset), endpoint overrides for tests                                                                                                                                    | `lib/env.ts`, `.env.example`                                                                                          |
+
+Tests: `tests/unit/gmail-oauth.test.ts` (19: PKCE, state cookie, authorize URL, exchange/refresh/revoke errors, id_token checks, env); `tests/e2e/connected-email.spec.ts` (4, against a local Google mock `tests/e2e/mocks/google-api.mjs` that checks PKCE: connect → status → disconnect + revoke; one account only; denied / unticked scope / forged state; account deletion revokes); `/settings/email` added to the a11y pages.
+
+Not done yet: the Google Cloud OAuth client (owner); nothing reads mail yet (Phase 2 = historical import).
+
+## Fix: Settings hydration error (2026-12-01)
+
+Settings → Reminders showed "Hydration failed" for users saved as `Asia/Kolkata`. Node's timezone list has only the older name `Asia/Calcutta`, while newer browsers list `Asia/Kolkata`, so the server added it to the top of the list and the browser didn't. The list is now built once on the server and passed to the form. Reminder hours use a fixed "6:00 PM" format instead of the device locale. Test: `tests/e2e/account.spec.ts` ("Settings renders the same on server and browser"), which makes the test browser list `Asia/Kolkata` like a real one; it fails without the fix.
+
 ## Next: Phase 7 — Launch

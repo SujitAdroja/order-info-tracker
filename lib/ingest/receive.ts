@@ -160,6 +160,8 @@ export async function receiveInbound(
     .where(
       and(
         eq(inboundEmails.userId, owner.id),
+        // Forwarded emails only: a Gmail import must never pause forwarding.
+        eq(inboundEmails.source, "forward"),
         sql`${inboundEmails.receivedAt} > now() - interval '1 hour'`,
       ),
     );

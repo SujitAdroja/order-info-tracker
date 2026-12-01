@@ -8,7 +8,6 @@ import { OnlineButton } from "@/components/pwa/online-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatISODate, type ISODate } from "@/lib/dates";
-import { formatMoney } from "@/lib/format";
 import {
   defaultRefund,
   journeySteps,
@@ -18,6 +17,7 @@ import {
   type JourneyItem,
   type ReturnStep,
 } from "@/lib/purchases/journey";
+import { refundLine } from "@/lib/purchases/refund-line";
 import { cn } from "@/lib/utils";
 
 /** Steps that ask for a date or an amount before saving. */
@@ -150,19 +150,7 @@ export function ItemJourney({
 
       {item.returnType === "refund" && item.returnStage ? (
         <p className="text-muted-foreground" data-testid="refund-status">
-          {item.returnStage === "refunded"
-            ? `Refund of ${formatMoney(refundAmount, currency) ?? "the amount"} received${
-                item.refundReceivedOn
-                  ? ` on ${formatISODate(item.refundReceivedOn)}`
-                  : ""
-              }.`
-            : `Refund ${formatMoney(refundAmount, currency) ?? ""}${
-                item.refundExpectedBy
-                  ? item.refundExpectedBy < today
-                    ? ` was expected by ${formatISODate(item.refundExpectedBy)} — late. Contact the store if it doesn't arrive.`
-                    : ` expected by ${formatISODate(item.refundExpectedBy)}.`
-                  : " once the item is picked up."
-              }`}
+          {refundLine(item, { amount: refundAmount, currency, today })}
         </p>
       ) : null}
 

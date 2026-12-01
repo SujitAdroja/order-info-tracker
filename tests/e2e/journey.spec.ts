@@ -53,6 +53,10 @@ test("track a return to the refund, and a replacement, per item", async ({
     mixer.getByTestId("journey-step").filter({ hasText: "Pickup scheduled" }),
   ).toHaveAttribute("data-done", "true");
   await step(mixer, "Picked up");
+  // Gone back: the refund now waits for the store, not the pickup.
+  await expect(mixer.getByTestId("refund-status")).toHaveText(
+    "Refund of ₹2,499 once the store starts it.",
+  );
   await step(mixer, "Refund started");
   await expect(mixer.getByTestId("refund-status")).toContainText(`expected by`);
 
@@ -165,6 +169,9 @@ test("a return can be called off, or rejected by the store", async ({
   await expect(
     fan.getByTestId("journey-step").filter({ hasText: "Return cancelled" }),
   ).toHaveAttribute("data-done", "true");
+  await expect(fan.getByTestId("refund-status")).toHaveText(
+    "Return cancelled. No refund is due.",
+  );
   await expect(
     fan.getByRole("button", { name: "Return for refund" }),
   ).toBeVisible();
@@ -185,6 +192,9 @@ test("a return can be called off, or rejected by the store", async ({
   await expect(
     fan.getByTestId("journey-step").filter({ hasText: "Return rejected" }),
   ).toHaveAttribute("data-done", "true");
+  await expect(fan.getByTestId("refund-status")).toHaveText(
+    "Return rejected by the store. No refund is due.",
+  );
   await expect(
     page.getByTestId("status-badge").filter({ visible: true }),
   ).toHaveText("Active");

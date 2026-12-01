@@ -45,6 +45,12 @@ import { findTemplate, templateComplete } from "@/lib/ingest/templates";
 import type { ParsedOrder, ParseSource, RawEmail } from "@/lib/ingest/types";
 import { unwrapForward } from "@/lib/ingest/unwrap";
 import { applyOrder } from "@/lib/ingest/upsert";
+import {
+  fetchGmailMessage,
+  isGmailRef,
+} from "@/lib/email-connections/gmail-ref";
+import { GmailApiError } from "@/lib/email-connections/gmail/client";
+import { GoogleOAuthError } from "@/lib/email-connections/gmail/oauth";
 import { notifyUser } from "@/lib/notify";
 
 /**
@@ -227,6 +233,7 @@ export async function processInboundEmail(
   deps: {
     modelCall?: ModelCall | null;
     fetchResend?: typeof fetchResendEmail;
+    fetchGmail?: typeof fetchGmailMessage;
   } = {},
 ): Promise<void> {
   const row = await claim(id);
@@ -275,9 +282,35 @@ export async function processInboundEmail(
             : "provider_unavailable",
         );
       }
+    } else if (isGmailRef(stored)) {
+      // Connected Gmail: fetched now, kept in memory for this run only.
+      try {
+        raw = await (deps.fetchGmail ?? fetchGmailMessage)(row.userId, stored);
+      } catch (error) {
+        if (error instanceof GoogleOAuthError && !error.retryable) {
+          // Access ended (disconnected, expired, revoked): a later import
+          // after reconnecting picks this email up again.
+          throw new RetryableError("gmail_access_ended");
+        }
+        if (error instanceof GmailApiError && !error.retryable) {
+          // Deleted from Gmail since the scan, or not readable: nothing to do.
+          await finish(id, {
+            status: "ignored",
+            emailType: row.emailType,
+            errorCode: `gmail_${error.code}`,
+          });
+          return;
+        }
+        throw new RetryableError(
+          error instanceof GmailApiError || error instanceof GoogleOAuthError
+            ? `gmail_${error.code}`
+            : "provider_unavailable",
+        );
+      }
     } else {
       raw = stored as RawEmail;
     }
+    const fromGmail = row.source === "gmail";
 
     const db = getDb();
     const user = await db.query.users.findFirst({
@@ -313,7 +346,8 @@ export async function processInboundEmail(
     });
 
     // Step 1: Gmail forwarding verification (EC-ING-19). Never creates a purchase.
-    if (isGmailVerification(original.fromAddress)) {
+    // (Only for forwarded mail: those are about forwarding to us.)
+    if (!fromGmail && isGmailVerification(original.fromAddress)) {
       // A code (older emails) or Gmail's confirmation link (newer ones).
       const code = extractGmailConfirmation(raw.subject, bodyText);
       if (code) {
@@ -337,7 +371,7 @@ export async function processInboundEmail(
     }
 
     // F2 step 4: first real email arriving through Gmail auto-forwarding.
-    if (isAutoForwarded(raw)) {
+    if (!fromGmail && isAutoForwarded(raw)) {
       await db
         .update(users)
         .set({
@@ -359,7 +393,8 @@ export async function processInboundEmail(
     }
     body = capText(body + pdfText);
     const imageOnly = !pdfText && looksImageOnly(raw.html, original.body);
-    const forwardedByHand = original.wasForwarded && !isAutoForwarded(raw);
+    const forwardedByHand =
+      !fromGmail && original.wasForwarded && !isAutoForwarded(raw);
 
     // Step 4: store.
     const storeRows = await db.query.stores.findMany({
@@ -539,7 +574,8 @@ export async function processInboundEmail(
     }
 
     // EC-ING-09: an image-only email became a draft we couldn't fill in.
-    if (imageOnly && anyApplied && firstPurchaseId) {
+    // (Not during a Gmail import: one summary instead of a notice per email.)
+    if (imageOnly && anyApplied && firstPurchaseId && !fromGmail) {
       await notifyUser(user.id, {
         title: "We couldn't read this email",
         body: "It's mostly images. Please add the details by hand.",

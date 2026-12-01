@@ -20,6 +20,7 @@ if (!secret) {
 const jobs = [
   { path: "/api/cron/retry", everyMin: 5 },
   { path: "/api/cron/reminders", everyMin: 15 },
+  { path: "/api/cron/gmail", everyMin: 5 },
   { path: "/api/cron/cleanup", everyMin: 24 * 60 },
 ];
 

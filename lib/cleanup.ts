@@ -29,6 +29,10 @@ export async function runDailyCleanup() {
       and(
         sql`${inboundEmails.rawEncrypted} is not null`,
         lt(inboundEmails.receivedAt, sql`now() - interval '24 hours'`),
+        // Forwarded emails hold content. Gmail imports hold only a pointer
+        // and carry the email's own (old) date, so the 24 h rule is theirs
+        // to skip; finishing clears the pointer anyway.
+        eq(inboundEmails.source, "forward"),
       ),
     )
     .returning({ id: inboundEmails.id });

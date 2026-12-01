@@ -73,7 +73,10 @@ export function describeEvent(e: PurchaseEventView): string {
     case "fulfillment":
       return STAGE[e.after ?? ""] ?? "Delivery status updated";
     case "delivered":
-      return "Delivered";
+      // Gmail import: an old order with no delivery email (assumed).
+      return e.before === "assumed"
+        ? "Counted as delivered (imported order with no delivery email)"
+        : "Delivered";
     case "return": {
       const done = STEP_DONE[e.after as ReturnStep];
       if (done) return `${item}${done}`;

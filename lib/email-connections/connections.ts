@@ -6,6 +6,7 @@ import { getDb } from "@/lib/db";
 import {
   emailConnections,
   emailSyncJobs,
+  inboundEmails,
   type EmailConnectionStatus,
 } from "@/lib/db/schema";
 import { env, gmailImportEnabled } from "@/lib/env";
@@ -277,6 +278,23 @@ export async function disconnect(
         tokenExpiresAt: null,
       })
       .where(eq(emailConnections.id, c.id));
+    // Imported emails not read yet: their pointers go, and a later import
+    // (after reconnecting) can take them again.
+    await tx
+      .update(inboundEmails)
+      .set({
+        status: "ignored",
+        errorCode: "gmail_disconnected",
+        rawEncrypted: null,
+        processedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(inboundEmails.userId, userId),
+          eq(inboundEmails.source, "gmail"),
+          inArray(inboundEmails.status, ["pending", "failed"]),
+        ),
+      );
   });
 
   // After the tokens are gone locally, so a Google outage can't block it.

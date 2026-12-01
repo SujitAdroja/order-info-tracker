@@ -3,9 +3,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { DisconnectGmailButton } from "@/components/settings/disconnect-gmail-button";
+import { GmailImport } from "@/components/settings/gmail-import";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getConnection } from "@/lib/email-connections/connections";
+import { importRange, latestImport } from "@/lib/email-connections/import";
 import { gmailImportEnabled } from "@/lib/env";
 import { getCurrentUser } from "@/lib/session";
 
@@ -79,7 +81,11 @@ async function Content({
   searchParams: PageProps<"/settings/email">["searchParams"];
 }) {
   const [{ gmail }, user] = await Promise.all([searchParams, getCurrentUser()]);
-  const connection = await getConnection(user.id);
+  const [connection, lastImport] = await Promise.all([
+    getConnection(user.id),
+    latestImport(user.id),
+  ]);
+  const range = importRange("6_months", user.timezone);
   const result = typeof gmail === "string" ? RESULT[gmail] : undefined;
 
   return (
@@ -144,6 +150,27 @@ async function Content({
       ) : (
         <ConnectExplainer />
       )}
+
+      {connection?.status === "connected" || (connection && lastImport) ? (
+        <Card data-testid="gmail-import">
+          <CardHeader>
+            <CardTitle>Import past orders</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-4 text-sm">
+            {connection.status === "connected" ? (
+              <GmailImport
+                initial={lastImport}
+                sixMonthsFrom={range.dateFrom!}
+                today={range.dateTo}
+              />
+            ) : (
+              <p className="text-muted-foreground">
+                Reconnect Gmail to import again.
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
 
       <p className="text-sm text-muted-foreground">
         Forwarding emails to your KeepTrack address keeps working whether or not

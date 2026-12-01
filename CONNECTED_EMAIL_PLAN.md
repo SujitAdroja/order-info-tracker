@@ -148,7 +148,7 @@ tests/unit/gmail-*.test.ts, tests/e2e/connected-email.spec.ts, tests/e2e/mock-go
 - [x] File-by-file plan (§4, §5), migration proposal (§3), OAuth requirements (§6), regression plan (§8)
 - [x] 🔒 Owner approved (1 Dec 2026): Google as an external service, `inbound_emails` reuse (no `processed_emails`), migration 0009, the existing-code changes in §4
 
-### Phase 1 — Gmail connection foundation ✅ built and tested locally (awaiting commit approval)
+### Phase 1 — Gmail connection foundation ✅ committed `62fc5ea` (push + prod migration pending)
 
 - [x] Migration 0009 (local), schema + relations in `lib/db/schema.ts`
 - [x] Env vars + "feature configured" check; card hidden when not configured
@@ -166,22 +166,29 @@ tests/unit/gmail-*.test.ts, tests/e2e/connected-email.spec.ts, tests/e2e/mock-go
 - [x] Unit tests: state/PKCE, callback errors, token exchange failure, encrypt/decrypt, refresh failure, one-account, disconnect
 - [x] Browser test with the mock Google: connect → status shown → disconnect
 - [x] Full regression (unit + browser), PROGRESS.md, PROJECT_CONTEXT.md, FEATURES.md
-- [ ] 🔒 Commit → 🔒 owner runs prod migration → 🔒 push
+- [x] 🔒 Commit (`62fc5ea`, approved 1 Dec 2026) · [ ] 🔒 owner runs prod migrations 0009 + 0010 → 🔒 push
+- [x] Tried live with the owner's real Gmail (Google Cloud client in Testing mode): connected ✅
 
-### Phase 2 — Historical import
+### Phase 2 — Historical import ✅ built and tested locally (awaiting commit approval)
 
-- [ ] After connecting: "Import your past orders" or "Skip for now" (nothing starts by itself)
-- [ ] Period: **Last 6 months** (default) or **All available history**, with the date range shown, plus an explicit **Start import** confirmation
-- [ ] The job records `initial_history_id` (Gmail profile) **before** scanning
-- [ ] Candidate search: store domains (from `gmail-filter.ts`) OR order words in the subject, `after:` date, spam/trash excluded; paginated, page token saved
-- [ ] Each message → `inbound_emails` row (`source = gmail`, `sync_job_id`, pointer only) → `processInboundEmail()`
-- [ ] Gmail `format=full` → `RawEmail` (html, text, PDFs ≤ cap, headers); charset handling
-- [ ] Counters: scanned, orders created, orders updated, sent to Review, skipped (not an order / duplicate), failed
-- [ ] Progress page (leave and come back), cancel, final summary with a link to Review
-- [ ] Old imported orders don't trigger stale reminders ("Did your order arrive?" for a year-old order). Verify and 🔒 ask if a behaviour change is needed
-- [ ] The rate limit for forwarding isn't affected by imports
-- [ ] Tests: 6-month range, all-history, no import without confirmation, pagination, duplicate prevention (re-scan, plus the same email already forwarded → no duplicate purchase), matching an existing order, ambiguous → Review, non-orders skipped, cancel
-- [ ] Browser test: choose period → confirm → progress → summary → Review link
+Owner decisions (1 Dec 2026): imported orders older than 30 days with no delivery email **count as delivered** (5 days after ordering, or their passed expected date), so they don't sit under "On the way" or trigger "Did it arrive?"; migration **0010** adds `email_sync_jobs.lease_until` (one batch per import at a time).
+
+- [x] After connecting: "Import your past orders" with **Skip for now** (nothing starts by itself)
+- [x] Period: **Last 6 months** (default) or **All available history**, with the date range shown, plus an explicit **Start import** confirmation (the server action also requires `confirmed: true`)
+- [x] The job records `initial_history_id` (Gmail profile) **before** scanning; saved on the connection when the import ends (for Phase 3/4 sync)
+- [x] Candidate search: order words in the subject from any sender (covers known stores and brand stores on their own domains), `after:` date, sent/drafts/chats/spam/trash excluded; paginated, page token saved **in the same transaction as the page**
+- [x] **Read oldest first** (Gmail lists newest first): the scan records each email's Gmail arrival time; reading starts only once the whole period is listed, so a confirmation is read before its refund
+- [x] Each message → `inbound_emails` row (`source = gmail`, `sync_job_id`, encrypted **pointer only**, set just before reading) → unchanged `processInboundEmail()`
+- [x] Gmail `format=full` → `RawEmail` (html, text, PDFs ≤ 5 × 5 MB, headers); charset handling
+- [x] Counters derived from the rows (accurate after resumes): found, orders added, orders updated, Review, skipped (not orders / imported before), couldn't be read
+- [x] Progress (leave and come back), cancel, summary with a link to Review; "Import again" skips what's already imported
+- [x] Old imported orders: counted as delivered at the end of the import (a real delivery email in the same import always wins); history says "Counted as delivered (imported order with no delivery email)"; no delivery-check reminder
+- [x] The forwarding rate limit ignores imports (Phase 1); per-email "couldn't read" notices are skipped for imports (the summary covers them); Gmail-forwarding checks don't run on imported mail
+- [x] Runs in batches: right after confirming (`after()`), while the progress page is open, and from `/api/cron/gmail` (CRON_SECRET; added to `npm run cron:dev`)
+- [x] Cancel and disconnect release emails not read yet, so a later import picks them up; a cancel can't race a page being saved (row lock)
+- [x] Tests: unit (query, MIME → RawEmail, charsets, PDFs, retries/backoff, 403 kinds, 404, expired history); browser (period → confirm → summary; oldest-first matching; Review; skipped newsletter; 8-month-old email outside 6 months; assumed delivery + no reminder; re-import adds nothing; pagination at 2 per page; cancel; cron needs its secret; axe light/dark on the import screens)
+- [ ] Not tested by a dedicated test yet: an email both forwarded and imported (merge rules by order number prevent a duplicate order); an import of "All available history" end to end
+- [ ] 🔒 cron-job.org job for `/api/cron/gmail` (every 5–15 min) once pushed
 - [ ] Full regression, docs → 🔒 commit / push
 
 ### Phase 3 — Import hardening

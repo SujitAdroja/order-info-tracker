@@ -12,6 +12,10 @@ let next = { deny: false, dropGmailScope: false, account: null };
 const codes = new Map(); // code → { challenge, account, scope, redirectUri }
 const refreshTokens = new Map(); // refresh token → account
 const revoked = new Set();
+const accessTokens = new Map(); // access token → account
+// Gmail mailboxes by account sub: [{ id, internalDate, from, to, subject, date, html, text }]
+const mailboxes = new Map();
+const pageSizes = new Map();
 
 const GMAIL = "https://www.googleapis.com/auth/gmail.readonly";
 const rand = () => randomBytes(12).toString("hex");
@@ -48,6 +52,7 @@ function tokens(account, scope, withRefresh) {
       "sig",
     ].join("."),
   };
+  accessTokens.set(out.access_token, account);
   if (withRefresh) {
     out.refresh_token = `rt-${rand()}`;
     refreshTokens.set(out.refresh_token, account);
@@ -67,6 +72,89 @@ http
     }
     if (req.method === "GET" && url.pathname === "/__revoked")
       return send(res, 200, [...revoked]);
+    // Seed a Gmail mailbox: { sub, messages: [...], pageSize? }.
+    if (req.method === "POST" && url.pathname === "/__gmail/mailbox") {
+      const body = JSON.parse((await readBody(req)) || "{}");
+      mailboxes.set(body.sub, body.messages ?? []);
+      pageSizes.set(body.sub, body.pageSize ?? null);
+      return send(res, 200, { ok: true });
+    }
+
+    // Gmail API (read-only subset): profile, messages.list / get.
+    if (url.pathname.startsWith("/gmail/v1/users/me/")) {
+      const token = String(req.headers.authorization ?? "").replace(
+        /^Bearer\s+/,
+        "",
+      );
+      const account = accessTokens.get(token);
+      if (!account || revoked.has(token))
+        return send(res, 401, { error: { code: 401 } });
+      const box = mailboxes.get(account.sub) ?? [];
+      const rest = url.pathname.slice("/gmail/v1/users/me/".length);
+      if (rest === "profile")
+        return send(res, 200, {
+          emailAddress: account.email,
+          historyId: "1000",
+        });
+      if (rest === "messages") {
+        const q = url.searchParams.get("q") ?? "";
+        const after = Number(q.match(/after:(\d+)/)?.[1] ?? 0) * 1000;
+        const words = (q.match(/subject:\(([^)]*)\)/)?.[1] ?? "")
+          .split(" OR ")
+          .map((w) => w.replace(/"/g, "").toLowerCase())
+          .filter(Boolean);
+        const matches = box
+          .filter((m) => m.internalDate > after)
+          .filter((m) => words.some((w) => m.subject.toLowerCase().includes(w)))
+          .sort((a, b) => b.internalDate - a.internalDate); // newest first, like Gmail
+        const size =
+          pageSizes.get(account.sub) ??
+          Number(url.searchParams.get("maxResults") ?? 100);
+        const start = Number(url.searchParams.get("pageToken") ?? 0);
+        const page = matches.slice(start, start + size);
+        return send(res, 200, {
+          messages: page.map((m) => ({ id: m.id, threadId: m.id })),
+          ...(start + size < matches.length
+            ? { nextPageToken: String(start + size) }
+            : {}),
+          resultSizeEstimate: matches.length,
+        });
+      }
+      const one = rest.match(/^messages\/([^/]+)$/);
+      if (one) {
+        const m = box.find((x) => x.id === one[1]);
+        if (!m) return send(res, 404, { error: { code: 404 } });
+        if (url.searchParams.get("format") === "minimal")
+          return send(res, 200, {
+            id: m.id,
+            internalDate: String(m.internalDate),
+          });
+        const b64 = (s) => Buffer.from(s, "utf8").toString("base64url");
+        return send(res, 200, {
+          id: m.id,
+          threadId: m.id,
+          internalDate: String(m.internalDate),
+          payload: {
+            mimeType: "multipart/alternative",
+            headers: [
+              { name: "From", value: m.from },
+              { name: "To", value: m.to ?? account.email },
+              { name: "Subject", value: m.subject },
+              { name: "Date", value: m.date },
+            ],
+            parts: [
+              ...(m.text
+                ? [{ mimeType: "text/plain", body: { data: b64(m.text) } }]
+                : []),
+              ...(m.html
+                ? [{ mimeType: "text/html", body: { data: b64(m.html) } }]
+                : []),
+            ],
+          },
+        });
+      }
+      return send(res, 404, { error: { code: 404 } });
+    }
 
     // Consent screen: answers at once with what /__control asked for.
     if (req.method === "GET" && url.pathname === "/o/oauth2/v2/auth") {

@@ -784,6 +784,8 @@ export const emailSyncJobs = pgTable(
     failedCount: integer("failed_count").notNull().default(0),
     nextPageToken: text("next_page_token"),
     initialHistoryId: text("initial_history_id"),
+    /** Whoever runs the next batch holds this until it's done (or it lapses). */
+    leaseUntil: timestamp("lease_until", { withTimezone: true }),
     /** A safe code only (never email content or credentials). */
     errorSummary: text("error_summary"),
     startedAt: timestamp("started_at", { withTimezone: true }),

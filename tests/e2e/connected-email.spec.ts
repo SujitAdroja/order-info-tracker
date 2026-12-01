@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
+import AxeBuilder from "@axe-core/playwright";
 import { strFromU8, unzipSync } from "fflate";
 import { expect, test, type Page } from "@playwright/test";
 import postgres from "postgres";
-import { MOCK_GOOGLE_URL } from "../../playwright.config";
+import { E2E_SECRETS, MOCK_GOOGLE_URL } from "../../playwright.config";
 import { signUp } from "./helpers";
 
 // Connected email (Gmail), Phase 1: connect, refuse a second account,
@@ -37,6 +38,21 @@ async function nextConsent(
     data: control,
   });
   expect(res.ok()).toBe(true);
+}
+
+/** WCAG 2.1 A/AA, as in a11y.spec.ts, light and dark. */
+async function axe(page: Page, name: string) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    const results = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+    const summary = results.violations.map(
+      (v) =>
+        `${name} (${colorScheme}): ${v.id} ${v.nodes[0]?.target.join(" ")}`,
+    );
+    expect(summary, summary.join("\n")).toEqual([]);
+  }
 }
 
 async function connect(page: Page) {
@@ -79,7 +95,7 @@ test("connect Gmail, see it in Settings, disconnect: access is revoked, orders s
     const [row] = await sql`
       select c.status, c.sync_enabled, c.scopes,
              c.encrypted_refresh_token is not null as has_refresh,
-             position('rt-' in convert_from(c.encrypted_refresh_token, 'latin1')) as plain_rt,
+             position(convert_to('rt-', 'UTF8') in c.encrypted_refresh_token) as plain_rt,
              (select count(*)::int from email_sync_jobs j where j.connection_id = c.id) as jobs
       from email_connections c where c.email_address = ${account.email}`;
     expect(row).toMatchObject({
@@ -246,4 +262,265 @@ test("deleting the account revokes Gmail and removes the connection", async ({
   } finally {
     await sql.end();
   }
+});
+
+// ---------------------------------------------------------------------------
+// Phase 2: importing past orders (SYNTHETIC mailbox in the Google mock)
+// ---------------------------------------------------------------------------
+
+const DAY = 86_400_000;
+const longDate = (d: Date) =>
+  d.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "Asia/Kolkata",
+  });
+const amazonId = () =>
+  `403-${String(Math.random()).slice(2, 9)}-${String(Math.random()).slice(2, 9)}`;
+
+function amazonConfirmation(id: string, orderId: string, daysAgo: number) {
+  const at = new Date(Date.now() - daysAgo * DAY);
+  return {
+    id,
+    internalDate: at.getTime(),
+    date: at.toUTCString(),
+    from: "Amazon.in <auto-confirm@amazon.in>",
+    subject: `Your order ${orderId} has been placed`,
+    html: `<div><h2>Thank you for your order</h2>
+<p>Order ID: ${orderId}</p><p>Ordered on ${longDate(at)}</p>
+<img src="https://example.com/p.jpg" alt="Steel Water Bottle 1L">
+<p>Steel Water Bottle 1L</p>
+<table><tr><td>Grand Total:</td><td>₹1,299.00</td></tr></table></div>`,
+  };
+}
+
+function amazonRefund(id: string, orderId: string, daysAgo: number) {
+  const at = new Date(Date.now() - daysAgo * DAY);
+  return {
+    id,
+    internalDate: at.getTime(),
+    date: at.toUTCString(),
+    from: "Amazon.in <returns@amazon.in>",
+    subject: `Refund initiated for your order ${orderId}`,
+    html: `<div><p>Order ID: ${orderId}</p>
+<p>We've initiated a refund of ₹1,299.00 for your order.</p></div>`,
+  };
+}
+
+function mailbox() {
+  const recent = amazonId();
+  const old = amazonId();
+  const tooOld = amazonId();
+  const ago = (d: number) => new Date(Date.now() - d * DAY);
+  return {
+    recent,
+    old,
+    tooOld,
+    messages: [
+      amazonConfirmation("m-recent", recent, 10),
+      // Newer than its confirmation: read oldest first, it updates the order
+      // (newest first, it would wait in Review as an unknown order).
+      amazonRefund("m-refund", recent, 5),
+      amazonConfirmation("m-old", old, 150),
+      {
+        id: "m-noid",
+        internalDate: ago(20).getTime(),
+        date: ago(20).toUTCString(),
+        from: "Flipkart <noreply@rmt.flipkart.com>",
+        subject: "Refund initiated for your item",
+        html: `<div><p>We have initiated a refund for your returned item.</p>
+<img src="https://example.com/p.jpg" alt="Canvas Tote Bag Large">
+<p>Canvas Tote Bag Large</p><p>Refund amount ₹499</p></div>`,
+      },
+      {
+        id: "m-news",
+        internalDate: ago(3).getTime(),
+        date: ago(3).toUTCString(),
+        from: "Amazon.in <deals@amazon.in>",
+        subject: "Order more, save more: sale starts now – 50% off",
+        text: "Shop our biggest sale. Unsubscribe from these emails anytime.",
+      },
+      // Outside "last 6 months": never found.
+      amazonConfirmation("m-too-old", tooOld, 240),
+    ],
+  };
+}
+
+async function seedMailbox(
+  page: Page,
+  sub: string,
+  messages: unknown[],
+  pageSize?: number,
+) {
+  const res = await page.request.post(`${MOCK_GOOGLE_URL}/__gmail/mailbox`, {
+    data: { sub, messages, pageSize },
+  });
+  expect(res.ok()).toBe(true);
+}
+
+async function runImport(page: Page) {
+  const card = page.getByTestId("gmail-import");
+  await card.getByRole("radio", { name: /Last 6 months/ }).check();
+  await card.getByRole("button", { name: "Continue" }).click();
+  // Explicit confirmation, with the period spelled out.
+  await expect(card.getByTestId("gmail-import-confirm")).toContainText(
+    "Import order emails from",
+  );
+  await card.getByRole("button", { name: "Start import" }).click();
+  await expect(card.getByTestId("gmail-import-summary")).toBeVisible({
+    timeout: 90_000,
+  });
+}
+
+const count = (page: Page, key: string) =>
+  page.getByTestId(`import-${key}`).locator("dd");
+
+test("import the last 6 months: oldest first, matched, Review, nothing twice", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const email = await signUp(page);
+  const account = gmailAccount();
+  const box = mailbox();
+  await seedMailbox(page, account.sub, box.messages, 2); // 3 pages
+  await nextConsent(page, { account });
+  await connect(page);
+
+  // Connected, but nothing imported until the user picks and confirms.
+  const card = page.getByTestId("gmail-import");
+  await expect(card.getByTestId("gmail-import-choose")).toBeVisible();
+  await axe(page, "import: choose period");
+  await card.getByRole("button", { name: "Continue" }).click();
+  await expect(card.getByTestId("gmail-import-confirm")).toBeVisible();
+  const sql = db();
+  try {
+    const before = await sql`
+      select count(*)::int as n from email_sync_jobs j
+      join users u on u.id = j.user_id where u.email = ${email}`;
+    expect(before[0].n).toBe(0);
+    await card.getByRole("button", { name: "Back" }).click();
+
+    await runImport(page);
+    await expect(card.getByTestId("gmail-import-status")).toHaveText(
+      "Import finished.",
+    );
+    await expect(count(page, "scanned")).toHaveText("5");
+    await expect(count(page, "created")).toHaveText("2");
+    await expect(count(page, "updated")).toHaveText("1");
+    await expect(count(page, "review")).toHaveText("1");
+    await expect(count(page, "skipped")).toHaveText("1");
+    await expect(count(page, "failed")).toHaveText("0");
+    await expect(
+      card.getByRole("link", { name: /waiting in Review/ }),
+    ).toBeVisible();
+    await axe(page, "import: summary");
+
+    const orders = await sql`
+      select p.external_order_id, p.delivery_date::text, p.delivery_date_estimated,
+             p.order_date::text, p.shipping_status
+      from purchases p join users u on u.id = p.user_id
+      where u.email = ${email} order by p.order_date`;
+    expect(orders.map((o) => o.external_order_id)).toEqual([
+      box.old,
+      box.recent,
+    ]);
+    // 150 days old, no delivery email: counted as delivered 5 days after
+    // ordering, with a note in its history and no "Did it arrive?".
+    const [old] = orders;
+    expect(old.delivery_date_estimated).toBe(false);
+    expect(
+      (Date.parse(old.delivery_date) - Date.parse(old.order_date)) / DAY,
+    ).toBe(5);
+    const oldEvents = await sql`
+      select e.kind, e.before from purchase_events e
+      join purchases p on p.id = e.purchase_id
+      where p.external_order_id = ${box.old} and e.kind = 'delivered'`;
+    expect(oldEvents).toEqual([{ kind: "delivered", before: "assumed" }]);
+    const checks = await sql`
+      select count(*)::int as n from reminders r join purchases p on p.id = r.purchase_id
+      where p.external_order_id = ${box.old} and r.kind = 'delivery_check' and r.sent_at is null`;
+    expect(checks[0].n).toBe(0);
+    // A 10-day-old order isn't assumed delivered.
+    expect(
+      orders[1].delivery_date_estimated === false && orders[1].delivery_date,
+    ).toBeFalsy();
+
+    // Imported rows: Gmail source, only pointers, nothing left unread.
+    const rows = await sql`
+      select ie.source, ie.status, ie.raw_encrypted is null as no_raw
+      from inbound_emails ie join users u on u.id = ie.user_id
+      where u.email = ${email}`;
+    expect(rows).toHaveLength(5);
+    expect(rows.every((r) => r.source === "gmail" && r.no_raw)).toBe(true);
+
+    // Import again: every email is recognised, nothing is added twice.
+    await card.getByRole("button", { name: "Import again" }).click();
+    await runImport(page);
+    await expect(count(page, "scanned")).toHaveText("5");
+    await expect(count(page, "created")).toHaveText("0");
+    await expect(count(page, "updated")).toHaveText("0");
+    await expect(count(page, "skipped")).toHaveText("5");
+    const after = await sql`
+      select count(*)::int as n from purchases p join users u on u.id = p.user_id
+      where u.email = ${email}`;
+    expect(after[0].n).toBe(2);
+  } finally {
+    await sql.end();
+  }
+
+  // The Review email shows up where Review emails always do.
+  await page.goto("/dashboard?tab=review");
+  await expect(page.getByTestId("review-email")).toHaveCount(1);
+});
+
+test("an import can be cancelled; emails not read yet are released", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const email = await signUp(page);
+  const account = gmailAccount();
+  // Many emails, one per page, so the import is still going when we cancel.
+  const messages = Array.from({ length: 60 }, (_, i) =>
+    amazonConfirmation(`m-${i}`, amazonId(), 2 + i),
+  );
+  await seedMailbox(page, account.sub, messages, 1);
+  await nextConsent(page, { account });
+  await connect(page);
+
+  const card = page.getByTestId("gmail-import");
+  await card.getByRole("button", { name: "Continue" }).click();
+  await card.getByRole("button", { name: "Start import" }).click();
+  await expect(card.getByTestId("gmail-import-progress")).toBeVisible();
+  await card.getByRole("button", { name: "Cancel import" }).click();
+  await expect(card.getByTestId("gmail-import-status")).toHaveText(
+    "Import cancelled.",
+    { timeout: 30_000 },
+  );
+
+  const sql = db();
+  try {
+    // Nothing waits half-read: unread emails are released for next time.
+    const [left] = await sql`
+      select count(*) filter (where ie.status = 'pending')::int as pending,
+             count(*) filter (where ie.raw_encrypted is not null)::int as pointers
+      from inbound_emails ie join users u on u.id = ie.user_id
+      where u.email = ${email}`;
+    expect(left).toEqual({ pending: 0, pointers: 0 });
+    const [job] = await sql`
+      select j.status from email_sync_jobs j join users u on u.id = j.user_id
+      where u.email = ${email}`;
+    expect(job.status).toBe("cancelled");
+  } finally {
+    await sql.end();
+  }
+});
+
+test("the Gmail cron needs the cron secret", async ({ request }) => {
+  expect((await request.get("/api/cron/gmail")).status()).toBe(401);
+  const ok = await request.get("/api/cron/gmail", {
+    headers: { authorization: `Bearer ${E2E_SECRETS.CRON_SECRET}` },
+  });
+  expect(ok.status()).toBe(200);
+  expect(await ok.json()).toMatchObject({ ok: true });
 });

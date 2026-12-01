@@ -536,4 +536,22 @@ Not done yet: the Google Cloud OAuth client (owner); nothing reads mail yet (Pha
 
 Settings → Reminders showed "Hydration failed" for users saved as `Asia/Kolkata`. Node's timezone list has only the older name `Asia/Calcutta`, while newer browsers list `Asia/Kolkata`, so the server added it to the top of the list and the browser didn't. The list is now built once on the server and passed to the form. Reminder hours use a fixed "6:00 PM" format instead of the device locale. Test: `tests/e2e/account.spec.ts` ("Settings renders the same on server and browser"), which makes the test browser list `Asia/Kolkata` like a real one; it fails without the fix.
 
+## Connected Email Import (Gmail): Phase 2, historical import ✅ (2026-12-01, local; not committed)
+
+Phase 1 committed as `62fc5ea` (not pushed). Owner decisions: old imported orders with no delivery email count as delivered; migration 0010 (`email_sync_jobs.lease_until`).
+
+| Item                                                                                                                                                                               | Where                                                                       |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Gmail API client (fetch): list, minimal, full message → RawEmail, PDF attachments, history; backoff on 429/5xx/403-rate-limit; safe error codes                                    | `lib/email-connections/gmail/client.ts`, `gmail/messages.ts`                |
+| Import job: period + confirm, scan (page token saved with the page, job row locked), read oldest first, derived counts, assumed delivery for old orders, cancel/disconnect release | `lib/email-connections/import.ts`                                           |
+| Pipeline: `GmailRef` pointer branch (fetch via the owner's own connection); Gmail-forwarding checks and per-email image notices skipped for imports                                | `lib/email-connections/gmail-ref.ts`, `lib/ingest/process.ts`               |
+| Batches: after confirm (`after()`), progress polling, `/api/cron/gmail` (+ `npm run cron:dev`)                                                                                     | `app/actions/email-connections.ts`, `app/api/cron/gmail/route.ts`           |
+| UI: choose period → confirm → progress (cancel) → summary with Review link; "Import again"                                                                                         | `components/settings/gmail-import.tsx`, `app/(app)/settings/email/page.tsx` |
+| History wording: "Counted as delivered (imported order with no delivery email)"                                                                                                    | `lib/purchases/events.ts`                                                   |
+| Daily cleanup's 24 h raw purge applies to forwarded emails only (Gmail rows hold a pointer and carry the email's own date)                                                         | `lib/cleanup.ts`                                                            |
+
+Deviations from the spec (please review): progress comes from a server action the page polls (it also keeps the import moving), not a separate GET route; imported rows use Gmail's arrival time as `received_at`; assumed deliveries are stored as delivered (the history line explains it) rather than shown with "~".
+
+Tests: `tests/unit/gmail-messages.test.ts` (12); `tests/e2e/connected-email.spec.ts` now 7 (import, cancel, cron auth, axe on import screens). The mock Google serves a Gmail mailbox (`tests/e2e/mocks/google-api.mjs`).
+
 ## Next: Phase 7 — Launch

@@ -3,6 +3,7 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ImageIcon,
+  InboxIcon,
   MailIcon,
   PencilLineIcon,
   PackageIcon,
@@ -22,12 +23,69 @@ import {
   GMAIL_FILTER_FROM,
   GMAIL_FILTER_SUBJECT,
 } from "@/lib/gmail-filter";
+import { SITE, siteUrl } from "@/lib/site";
 import { cn } from "@/lib/utils";
 import "./landing.css";
 
 export const metadata: Metadata = {
-  title: { absolute: "KeepTrack: never miss a return window" },
+  title: { absolute: SITE.title },
+  description: SITE.description,
+  alternates: { canonical: "/" },
+  // Nested metadata objects replace the layout's, so this one is complete.
+  openGraph: {
+    type: "website",
+    siteName: SITE.name,
+    locale: "en_IN",
+    url: "/",
+    title: SITE.title,
+    description: SITE.description,
+    images: [
+      { url: "/opengraph-image", width: 1200, height: 630, alt: SITE.title },
+    ],
+  },
 };
+
+/** Structured data: what KeepTrack is, and the FAQ (schema.org). */
+function StructuredData() {
+  const data = [
+    {
+      "@context": "https://schema.org",
+      "@type": "WebApplication",
+      name: SITE.name,
+      url: siteUrl().toString(),
+      description: SITE.description,
+      applicationCategory: "LifestyleApplication",
+      operatingSystem: "Android, iOS, Windows, macOS, Linux",
+      browserRequirements: "Requires a modern web browser",
+      offers: { "@type": "Offer", price: "0", priceCurrency: "INR" },
+      featureList: [
+        "Import orders from Gmail (optional, read-only)",
+        "Forward order emails to a private address",
+        "Read orders from screenshots and invoice PDFs",
+        "Return deadline reminders by notification or email",
+        "Refund tracking",
+      ],
+    },
+    {
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      mainEntity: FAQ.map(({ q, a }) => ({
+        "@type": "Question",
+        name: q,
+        acceptedAnswer: { "@type": "Answer", text: a },
+      })),
+    },
+  ];
+  return (
+    <script
+      type="application/ld+json"
+      // Escape "<" so the JSON can never close the script tag.
+      dangerouslySetInnerHTML={{
+        __html: JSON.stringify(data).replace(/</g, "\\u003c"),
+      }}
+    />
+  );
+}
 
 /** Stores whose return rules are built in (lib/db/seed/stores.ts). */
 const STORES = [
@@ -45,9 +103,14 @@ const STORES = [
 
 const WAYS = [
   {
+    icon: InboxIcon,
+    title: "Connect Gmail",
+    body: "Optional and read-only. KeepTrack finds your order, shipping, return and refund emails, past and new, and turns them into tracked orders.",
+  },
+  {
     icon: MailIcon,
     title: "Forward the email",
-    body: "Your account gets a private address. Forward order confirmations to it, or set up a Gmail filter once and they arrive on their own. Save the address as a contact and it fills in when you type “Keep”.",
+    body: "Your account gets a private address. Forward order emails to it, or set up a Gmail filter once and they arrive on their own. Save it as a contact and it fills in when you type “Keep”.",
   },
   {
     icon: ImageIcon,
@@ -57,14 +120,14 @@ const WAYS = [
   {
     icon: PencilLineIcon,
     title: "Type it in",
-    body: "Store, item, price and order date. That’s all it takes to work out the deadline.",
+    body: "Store, item, price and order date. That’s all it takes to work out the return deadline.",
   },
 ] as const;
 
 const STEPS = [
   {
     title: "Add the order",
-    body: "Forward the email, share a screenshot or type it in.",
+    body: "Bring it in from Gmail, forward the email, share a screenshot or type it in.",
   },
   {
     title: "We follow it until it arrives",
@@ -72,7 +135,11 @@ const STEPS = [
   },
   {
     title: "You get reminded in time",
-    body: "7 days, 3 days and 1 day before the window closes, and on the last day. Never between 10 pm and 8 am. Tap Returned or Keeping it right from the notification.",
+    body: "3 days and 1 day before the window closes, and on the last day. Never between 10 pm and 8 am. Tap Returned or Keeping it right from the notification.",
+  },
+  {
+    title: "We see the refund through",
+    body: "Started a return? KeepTrack follows it until the money is back, and asks “Did you get your refund?” if it’s late.",
   },
 ] as const;
 
@@ -132,6 +199,18 @@ const FAQ = [
     a: "We ask instead. When an order should have arrived, you get a “Did your order arrive?” reminder so the return window counts from the right day. To skip forwarding altogether, connect Gmail or set up a Gmail filter once (see “Get your orders in” above): every order, shipping and delivery email then reaches us by itself.",
   },
   {
+    q: "If I connect Gmail, which emails does KeepTrack read?",
+    a: "Only order, shipping, delivery, return and refund emails from shops. KeepTrack searches Gmail for those, reads each one once to update your orders, and doesn’t keep the email. It never opens your personal mail, and never sends, deletes or changes anything. Google’s permission screen mentions the whole mailbox because that’s the only read-only option Google offers.",
+  },
+  {
+    q: "When do the reminders arrive?",
+    a: "3 days and 1 day before the return window closes, and on the last day, at the hour you choose in Settings. Never between 10 pm and 8 am. If several are due together, you get one summary instead of a pile of notifications.",
+  },
+  {
+    q: "What happens after I start a return?",
+    a: "KeepTrack moves it to Returns & refunds and follows it until the refund arrives. If the refund is late, it asks “Did you get your refund?” so nothing slips through.",
+  },
+  {
     q: "My store isn’t on the list.",
     a: "Add the purchase anyway and enter how many days you have to return it. The built-in stores just save you that step.",
   },
@@ -148,6 +227,7 @@ const FAQ = [
 export default function LandingPage({ searchParams }: PageProps<"/">) {
   return (
     <div className="flex flex-1 flex-col">
+      <StructuredData />
       <header className="mx-auto flex w-full max-w-5xl items-center justify-between gap-4 px-5 py-5">
         <Link href="/" className="text-lg font-semibold tracking-tight">
           KeepTrack
@@ -267,9 +347,16 @@ export default function LandingPage({ searchParams }: PageProps<"/">) {
           >
             Add an order the way that suits you
           </h2>
-          <ul className="mt-10 grid gap-10 md:grid-cols-3 md:gap-8">
+          <p className="mt-4 max-w-2xl text-muted-foreground">
+            Mix and match. However an order comes in, KeepTrack works out its
+            return deadline and keeps it up to date.
+          </p>
+          <ul className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {WAYS.map(({ icon: Icon, title, body }) => (
-              <li key={title} className="grid content-start gap-3">
+              <li
+                key={title}
+                className="grid content-start gap-3 rounded-2xl border bg-background p-5 transition duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md motion-reduce:transition-none motion-reduce:hover:translate-y-0"
+              >
                 <span className="grid size-10 place-items-center rounded-xl bg-primary/10 text-primary">
                   <Icon aria-hidden className="size-5" />
                 </span>
@@ -357,8 +444,9 @@ export default function LandingPage({ searchParams }: PageProps<"/">) {
               Your inbox stays yours
             </h2>
             <p className="mt-4 text-muted-foreground">
-              KeepTrack works from what you choose to send it, and keeps as
-              little as it can.
+              KeepTrack only reads order emails: the ones you forward, or the
+              ones it finds in Gmail if you connect it. It keeps as little as it
+              can.
             </p>
           </div>
           <ul className="grid gap-4">
@@ -591,7 +679,6 @@ function HeroPhone() {
 function ReminderTimeline() {
   // A 10-day window: 5 Dec to 15 Dec.
   const marks = [
-    { at: "30%", date: "8 Dec", label: "7 days left" },
     { at: "70%", date: "12 Dec", label: "3 days left" },
     { at: "90%", date: "14 Dec", label: "1 day left" },
     { at: "100%", date: "15 Dec", label: "Last day" },
@@ -627,7 +714,7 @@ function ReminderTimeline() {
           />
         ))}
       </div>
-      <ol className="mt-6 grid grid-cols-2 gap-3">
+      <ol className="mt-6 grid gap-3 sm:grid-cols-3">
         {marks.map(({ date, label }) => (
           <li
             key={label}

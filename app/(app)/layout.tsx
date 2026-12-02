@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { DesktopNav, MobileTabBar } from "@/components/app-nav";
@@ -6,6 +7,9 @@ import { OfflineDataSync } from "@/components/pwa/offline-data-sync";
 import { ThemeSwitch } from "@/components/theme-switch";
 import { TimezoneSync } from "@/components/timezone-sync";
 import { getCurrentUser } from "@/lib/session";
+
+/** The signed-in app is private: keep it out of search results. */
+export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 export default function AppLayout({ children }: LayoutProps<"/">) {
   return (

@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { ServiceWorkerRegistration } from "@/components/pwa/service-worker";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
+import { SITE, siteUrl } from "@/lib/site";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-sans", subsets: ["latin"] });
@@ -12,10 +13,22 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: { default: "KeepTrack", template: "%s · KeepTrack" },
-  description:
-    "Track your orders and never miss a return window. Import orders from Gmail or forward the emails you choose.",
-  applicationName: "KeepTrack",
+  metadataBase: siteUrl(),
+  title: { default: SITE.name, template: "%s · KeepTrack" },
+  description: SITE.description,
+  applicationName: SITE.name,
+  openGraph: {
+    type: "website",
+    siteName: SITE.name,
+    locale: "en_IN",
+    title: SITE.title,
+    description: SITE.description,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: SITE.title,
+    description: SITE.description,
+  },
   // iOS: installed to Home Screen runs standalone (needed for push, EC-PUSH-01).
   appleWebApp: { capable: true, title: "KeepTrack", statusBarStyle: "default" },
   icons: { apple: "/icons/apple-touch-icon.png" },

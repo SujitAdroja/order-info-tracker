@@ -1,7 +1,12 @@
 import type { Metadata } from "next";
 import { ContactLine, LegalPage } from "@/components/marketing/legal-page";
 
-export const metadata: Metadata = { title: "Privacy" };
+export const metadata: Metadata = {
+  title: "Privacy",
+  description:
+    "What KeepTrack stores, why, and for how long, including how optional Gmail import works. Plain words, no surprises.",
+  alternates: { canonical: "/privacy" },
+};
 
 export default function PrivacyPage() {
   return (

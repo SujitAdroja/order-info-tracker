@@ -131,7 +131,7 @@ export function planReminders(input: PlanInput): PlannedReminder[] {
   const out: PlannedReminder[] = [];
   const today = todayInTimeZone(input.timeZone, input.now);
 
-  // Return: T-7/T-3/T-1/T-0, only while the purchase is still open to return.
+  // Return: T-3/T-1/T-0, only while the purchase is still open to return.
   // A deadline ≤ 1 day away yields one "now" reminder (the earlier offsets are in the past).
   if (
     input.status === "active" &&

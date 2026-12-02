@@ -94,7 +94,7 @@ async function DashboardContent({
           </p>
           <div className="mt-4 flex flex-wrap justify-center gap-2">
             <Link
-              href="/onboarding"
+              href="/onboarding?tab=auto-forward"
               className={buttonVariants({ variant: "outline" })}
             >
               Set up Gmail auto-forward

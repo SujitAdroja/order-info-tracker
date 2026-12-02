@@ -37,6 +37,8 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.getByLabel("Item name").fill("Kettle");
       await page.getByRole("button", { name: "Save purchase" }).click();
       await expect(page).toHaveURL(/\/purchases\/[0-9a-f-]{36}$/);
+      // The title follows the client-side navigation a moment later.
+      await expect(page).toHaveTitle(/Purchase/);
       await check(page, "purchase detail");
 
       for (const path of [
@@ -50,6 +52,9 @@ for (const colorScheme of ["light", "dark"] as const) {
         "/settings?tab=account",
         "/settings/email",
         "/onboarding",
+        "/onboarding?tab=forward",
+        "/onboarding?tab=auto-forward",
+        "/onboarding?tab=manual",
         "/add/review?share=00000000-0000-0000-0000-000000000000",
         "/add/review?share_error=1",
       ]) {

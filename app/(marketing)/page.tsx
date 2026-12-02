@@ -6,6 +6,7 @@ import {
   MailIcon,
   PencilLineIcon,
   PackageIcon,
+  XIcon,
   TruckIcon,
 } from "lucide-react";
 import type { Metadata } from "next";
@@ -13,6 +14,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { CopyButton } from "@/components/copy-button";
 import { InstallSteps } from "@/components/marketing/install-steps";
+import { SetupWaysTabs } from "@/components/marketing/setup-ways-tabs";
 import { SiteFooter } from "@/components/marketing/site-footer";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -74,6 +76,21 @@ const STEPS = [
   },
 ] as const;
 
+const CONNECT_STEPS = [
+  {
+    title: "Connect Gmail",
+    body: "Sign up, open Settings and tap Connect Gmail. Google asks you to allow read-only access; KeepTrack never sees your password.",
+  },
+  {
+    title: "Choose how far back",
+    body: "Import the last 6 months or everything. Nothing is read until you pick a period and confirm.",
+  },
+  {
+    title: "Keep it up to date, if you like",
+    body: "Turn on automatic checks and new order, shipping and refund emails come in about every 10 minutes. It’s off unless you turn it on.",
+  },
+] as const;
+
 const FORWARD_STEPS = [
   {
     title: "Copy your KeepTrack address",
@@ -112,7 +129,7 @@ const FAQ = [
   },
   {
     q: "What if I forget to forward the shipping or delivery email?",
-    a: "We ask instead. When an order should have arrived, you get a “Did your order arrive?” reminder so the return window counts from the right day. To skip forwarding altogether, set up auto-forwarding once (see “Set it up once” above): every order, shipping and delivery email then reaches us by itself.",
+    a: "We ask instead. When an order should have arrived, you get a “Did your order arrive?” reminder so the return window counts from the right day. To skip forwarding altogether, connect Gmail or set up a Gmail filter once (see “Get your orders in” above): every order, shipping and delivery email then reaches us by itself.",
   },
   {
     q: "My store isn’t on the list.",
@@ -143,10 +160,10 @@ export default function LandingPage({ searchParams }: PageProps<"/">) {
             How it works
           </a>
           <a
-            href="#auto-forward"
+            href="#setup"
             className="hidden rounded-md px-3 py-2 text-sm text-muted-foreground hover:text-foreground sm:block"
           >
-            Auto-forward
+            Set up
           </a>
           <a
             href="#install"
@@ -177,12 +194,12 @@ export default function LandingPage({ searchParams }: PageProps<"/">) {
         <section className="mx-auto grid w-full max-w-5xl items-center gap-12 px-5 pt-8 pb-16 sm:pt-14 md:grid-cols-[1.1fr_1fr] md:pb-24">
           <div>
             <h1 className="text-4xl leading-[1.05] font-semibold tracking-tight text-balance sm:text-6xl">
-              Know exactly when every return window closes.
+              Every order tracked. Every return deadline remembered.
             </h1>
             <p className="mt-6 max-w-lg text-lg text-pretty text-muted-foreground">
-              Forward an order email, share a screenshot or type it in.
-              KeepTrack follows the order until it’s delivered and reminds you
-              before the last day to return it.
+              Bring your orders in from Gmail, or forward an email, share a
+              screenshot or type it in. KeepTrack follows each order until it’s
+              delivered and reminds you before the last day to return it.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link href="/login" className={buttonVariants({ size: "lg" })}>
@@ -265,67 +282,29 @@ export default function LandingPage({ searchParams }: PageProps<"/">) {
           </ul>
         </section>
 
-        {/* Auto-forward */}
+        {/* Get your orders in: Connect Gmail / Gmail filter / other apps */}
         <section
-          id="auto-forward"
-          aria-labelledby="auto-forward-title"
-          className="mx-auto grid w-full max-w-5xl scroll-mt-6 gap-12 px-5 pb-16 md:grid-cols-[1fr_1fr] md:pb-24"
+          id="setup"
+          aria-labelledby="setup-title"
+          className="mx-auto w-full max-w-5xl scroll-mt-6 px-5 pb-16 md:pb-24"
         >
-          <div>
-            <h2
-              id="auto-forward-title"
-              className="text-3xl font-semibold tracking-tight text-balance sm:text-4xl"
-            >
-              Set it up once. Never forward again.
-            </h2>
-            <p className="mt-4 text-muted-foreground">
-              A Gmail filter sends every order, shipping and delivery email to
-              KeepTrack the moment it arrives, so status updates reach us
-              without you lifting a finger. It takes about three minutes on a
-              computer.
-            </p>
-            <ol className="mt-8 grid gap-6">
-              {FORWARD_STEPS.map(({ title, body }, i) => (
-                <li key={title} className="grid grid-cols-[2.25rem_1fr] gap-4">
-                  <span className="grid size-9 place-items-center rounded-full border-2 border-primary text-sm font-semibold text-primary">
-                    {i + 1}
-                  </span>
-                  <div>
-                    <h3 className="font-medium">{title}</h3>
-                    <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-                      {body}
-                    </p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </div>
-
-          <div className="grid content-start gap-6">
-            <GmailFilterCard />
-            <div className="grid gap-3 text-sm">
-              <p className="font-medium">Not on Gmail?</p>
-              <p className="text-muted-foreground">
-                <strong className="font-medium text-foreground">
-                  Outlook:
-                </strong>{" "}
-                Settings, Mail, Rules, Add new rule. Pick the stores as senders
-                and choose Forward to your KeepTrack address.
-              </p>
-              <p className="text-muted-foreground">
-                <strong className="font-medium text-foreground">
-                  iCloud Mail:
-                </strong>{" "}
-                On icloud.com, open Mail settings, then Rules, and add a rule
-                that forwards those senders to your KeepTrack address.
-              </p>
-              <p className="text-muted-foreground">
-                Mail rules forward new emails only. Forward older orders by
-                hand, or save your address as a contact so it fills in when you
-                type “Keep”.
-              </p>
-            </div>
-          </div>
+          <h2
+            id="setup-title"
+            className="max-w-xl text-3xl font-semibold tracking-tight text-balance sm:text-4xl"
+          >
+            Get your orders in without typing
+          </h2>
+          <p className="mt-4 max-w-2xl text-muted-foreground">
+            Connect Gmail to bring in the orders you already have, or let a
+            filter forward new ones as they arrive. Use one or both.
+          </p>
+          <SetupWaysTabs
+            panels={{
+              gmail: <ConnectGmailPanel />,
+              filter: <GmailFilterPanel />,
+              other: <OtherAppsPanel />,
+            }}
+          />
         </section>
 
         {/* How it works */}
@@ -673,6 +652,139 @@ function ReminderTimeline() {
 }
 
 /** The Gmail filter, laid out like Gmail's own filter form, with Copy. */
+function NumberedSteps({
+  steps,
+}: {
+  steps: readonly { title: string; body: string }[];
+}) {
+  return (
+    <ol className="grid gap-6">
+      {steps.map(({ title, body }, i) => (
+        <li key={title} className="grid grid-cols-[2.25rem_1fr] gap-4">
+          <span className="grid size-9 place-items-center rounded-full border-2 border-primary text-sm font-semibold text-primary">
+            {i + 1}
+          </span>
+          <div>
+            <h3 className="font-medium">{title}</h3>
+            <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+              {body}
+            </p>
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function ConnectGmailPanel() {
+  return (
+    <div className="grid gap-12 md:grid-cols-2">
+      <div className="grid content-start gap-8">
+        <p className="text-muted-foreground">
+          The quickest start: KeepTrack finds your past order, shipping, return
+          and refund emails in Gmail and turns them into tracked orders. It
+          takes a minute, on your phone or a computer.
+        </p>
+        <NumberedSteps steps={CONNECT_STEPS} />
+        <Link
+          href="/login"
+          className={buttonVariants({ className: "justify-self-start" })}
+        >
+          Get started free
+        </Link>
+      </div>
+      <figure className="grid content-start gap-5 rounded-3xl border bg-background p-6 text-sm">
+        <figcaption className="flex items-center gap-2 font-medium">
+          <MailIcon aria-hidden className="size-4 text-primary" />
+          What KeepTrack does with Gmail
+        </figcaption>
+        <ul className="grid gap-3">
+          {[
+            "Searches only for order, shipping, delivery, return and refund emails from shops",
+            "Reads each of those once to update your orders, then deletes it",
+            "Optional and read-only: disconnect any time",
+          ].map((t) => (
+            <li key={t} className="flex gap-2">
+              <CheckIcon
+                aria-hidden
+                className="mt-0.5 size-4 shrink-0 text-primary"
+              />
+              {t}
+            </li>
+          ))}
+        </ul>
+        <ul className="grid gap-3 border-t pt-5 text-muted-foreground">
+          {[
+            "Never opens your personal email",
+            "Never sends, deletes or changes anything in Gmail",
+          ].map((t) => (
+            <li key={t} className="flex gap-2">
+              <XIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
+              {t}
+            </li>
+          ))}
+        </ul>
+        <p className="text-xs text-muted-foreground">
+          Google’s permission screen says “read” for the whole mailbox, because
+          that’s the only kind Google offers. Rather not connect? Use a Gmail
+          filter instead.
+        </p>
+      </figure>
+    </div>
+  );
+}
+
+function GmailFilterPanel() {
+  return (
+    <div className="grid gap-12 md:grid-cols-2">
+      <div className="grid content-start gap-8">
+        <p className="text-muted-foreground">
+          Set it up once and never forward again. A Gmail filter sends every new
+          order, shipping and delivery email to KeepTrack the moment it arrives.
+          KeepTrack never connects to your inbox. It takes about three minutes
+          on a computer.
+        </p>
+        <NumberedSteps steps={FORWARD_STEPS} />
+      </div>
+      <div className="grid content-start gap-6">
+        <GmailFilterCard />
+        <p className="text-sm text-muted-foreground">
+          Filters forward new emails only. For older orders, connect Gmail or
+          forward them by hand.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function OtherAppsPanel() {
+  return (
+    <div className="grid gap-6 text-sm md:max-w-2xl">
+      <p className="text-base text-muted-foreground">
+        Not on Gmail? A mail rule does the same job as the Gmail filter.
+      </p>
+      <p className="text-muted-foreground">
+        <strong className="font-medium text-foreground">Outlook:</strong>{" "}
+        Settings, Mail, Rules, Add new rule. Pick the stores as senders and
+        choose Forward to your KeepTrack address.
+      </p>
+      <p className="text-muted-foreground">
+        <strong className="font-medium text-foreground">iCloud Mail:</strong> On
+        icloud.com, open Mail settings, then Rules, and add a rule that forwards
+        those senders to your KeepTrack address.
+      </p>
+      <p className="text-muted-foreground">
+        <strong className="font-medium text-foreground">Any email app:</strong>{" "}
+        Forward an order email to your KeepTrack address. Save the address as a
+        contact once and it fills in when you type “Keep”.
+      </p>
+      <p className="text-muted-foreground">
+        Mail rules forward new emails only. Forward older orders by hand.
+      </p>
+    </div>
+  );
+}
+
 function GmailFilterCard() {
   return (
     <figure className="rounded-3xl border bg-background p-6">

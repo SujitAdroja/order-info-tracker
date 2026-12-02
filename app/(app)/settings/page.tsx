@@ -138,7 +138,7 @@ async function SettingsContent() {
             control. This way KeepTrack never gets access to your inbox.
           </p>
           <Link
-            href="/onboarding"
+            href="/onboarding?tab=auto-forward"
             className={buttonVariants({
               variant: "outline",
               className: "justify-self-start",

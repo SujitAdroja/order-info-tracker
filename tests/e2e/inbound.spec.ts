@@ -134,7 +134,7 @@ test("forwarded order → review draft → delivered merges → cancelled; raw d
   );
 
   // Auto-forward header marks Gmail forwarding as verified (F2 step 4).
-  await page.goto("/onboarding");
+  await page.goto("/onboarding?tab=auto-forward");
   await expect(page.getByText("Gmail forwarding is working")).toBeVisible();
 
   // History: what the emails did, marked as coming from an email.
@@ -184,7 +184,7 @@ test("Gmail verification code shows in onboarding and creates no purchase", asyn
   await signUp(page);
   const to = await forwardingAddress(page);
 
-  await page.goto("/onboarding");
+  await page.goto("/onboarding?tab=auto-forward");
   await expect(
     page.getByText("Waiting for Gmail's confirmation email"),
   ).toBeVisible();

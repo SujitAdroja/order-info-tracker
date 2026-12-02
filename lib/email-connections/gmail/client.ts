@@ -28,7 +28,8 @@ export class GmailApiError extends Error {
 
 export type GmailClientOptions = {
   baseUrl: string;
-  accessToken: () => Promise<string>;
+  /** `force`: the last token was refused (401); get a fresh one. */
+  accessToken: (force?: boolean) => Promise<string>;
   fetch?: FetchLike;
   /** Waits between retries; tests pass a no-op. */
   sleep?: (ms: number) => Promise<void>;
@@ -44,15 +45,18 @@ export function gmailClient(o: GmailClientOptions) {
   async function get<T>(path: string, params: Record<string, string> = {}) {
     const url = new URL(`/gmail/v1/users/me/${path}`, o.baseUrl);
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+    let refreshed = false;
     for (let attempt = 0; ; attempt++) {
+      // Outside the network try: a refused refresh (access ended) must
+      // surface as itself, not be retried as a network error.
+      const token = await o.accessToken(refreshed);
       let res: Response;
       try {
         res = await doFetch(url, {
-          headers: { authorization: `Bearer ${await o.accessToken()}` },
+          headers: { authorization: `Bearer ${token}` },
           signal: AbortSignal.timeout(20_000),
         });
-      } catch (e) {
-        if (e instanceof GmailApiError) throw e;
+      } catch {
         if (attempt < RETRIES) {
           await sleep(500 * 2 ** attempt);
           continue;
@@ -84,8 +88,15 @@ export function gmailClient(o: GmailClientOptions) {
         );
         continue;
       }
-      if (res.status === 401)
+      if (res.status === 401) {
+        // Expired early or revoked: one fresh token, then give up. A revoked
+        // grant fails the refresh itself (GoogleOAuthError invalid_grant).
+        if (!refreshed) {
+          refreshed = true;
+          continue;
+        }
         throw new GmailApiError("unauthorized", false, 401);
+      }
       if (res.status === 404) throw new GmailApiError("not_found", false, 404);
       // Permission missing (e.g. the Gmail box unticked, or API disabled).
       if (res.status === 403 && !busy)
@@ -118,6 +129,23 @@ export function gmailClient(o: GmailClientOptions) {
       return {
         ids: (r.messages ?? []).map((m) => m.id),
         nextPageToken: r.nextPageToken ?? null,
+      };
+    },
+
+    /** Subject, labels and arrival time: is a new message worth reading? */
+    async metadata(id: string) {
+      const m = await get<
+        Pick<GmailMessage, "id" | "internalDate" | "payload"> & {
+          labelIds?: string[];
+        }
+      >(`messages/${id}`, { format: "metadata", metadataHeaders: "Subject" });
+      return {
+        id: m.id,
+        internalDate: m.internalDate,
+        labelIds: m.labelIds ?? [],
+        subject:
+          m.payload?.headers?.find((h) => h.name.toLowerCase() === "subject")
+            ?.value ?? "",
       };
     },
 

@@ -260,7 +260,7 @@ function Progress({ job }: { job: ImportView }) {
 const ENDED: Record<string, string> = {
   completed: "Import finished.",
   partially_completed:
-    "Import finished, but some emails couldn't be read. Importing again retries them.",
+    "Import finished, but some emails couldn't be read. They're in Review, where you can add them by hand.",
   cancelled: "Import cancelled.",
 };
 
@@ -277,13 +277,13 @@ function Summary({ job }: { job: ImportView }) {
         {title}
       </p>
       <Counts job={job} />
-      {job.review > 0 ? (
+      {job.review + job.failed > 0 ? (
         <Link
           href="/dashboard?tab=review"
           className="justify-self-start text-sm font-medium underline underline-offset-4"
         >
-          See the {job.review} email{job.review === 1 ? "" : "s"} waiting in
-          Review
+          See the {job.review + job.failed} email
+          {job.review + job.failed === 1 ? "" : "s"} waiting in Review
         </Link>
       ) : null}
     </div>
@@ -297,7 +297,7 @@ function Counts({ job }: { job: ImportView }) {
     ["Orders updated", job.updated, "updated"],
     ["Waiting in Review", job.review, "review"],
     ["Skipped (not orders, or imported before)", job.skipped, "skipped"],
-    ["Couldn't be read", job.failed, "failed"],
+    ["Couldn't be read (in Review)", job.failed, "failed"],
   ];
   return (
     <dl className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-1 text-sm sm:max-w-sm">

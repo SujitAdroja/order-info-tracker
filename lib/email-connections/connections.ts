@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { audit } from "@/lib/audit";
 import { decrypt, encrypt } from "@/lib/crypto";
 import { getDb } from "@/lib/db";
@@ -158,7 +158,7 @@ export async function saveConnection(
  */
 export async function accessTokenFor(
   connectionId: string,
-  deps: { fetch?: FetchLike; now?: number } = {},
+  deps: { fetch?: FetchLike; now?: number; force?: boolean } = {},
 ): Promise<string> {
   const db = getDb();
   const now = deps.now ?? Date.now();
@@ -172,6 +172,7 @@ export async function accessTokenFor(
     throw new GoogleOAuthError("not_connected");
   const k = key();
   if (
+    !deps.force &&
     c.encryptedAccessToken &&
     c.tokenExpiresAt &&
     c.tokenExpiresAt.getTime() - now > 60_000
@@ -224,13 +225,29 @@ export async function markConnection(
     .update(emailSyncJobs)
     .set({
       status: "failed",
-      errorSummary: lastSyncStatus,
+      errorSummary: "access_ended",
       completedAt: new Date(),
+      leaseUntil: null,
     })
     .where(
       and(
         eq(emailSyncJobs.connectionId, connectionId),
         inArray(emailSyncJobs.status, ["queued", "running"]),
+      ),
+    );
+  // Emails not read yet: released, so an import after reconnecting takes them.
+  await db
+    .update(inboundEmails)
+    .set({
+      status: "ignored",
+      errorCode: "gmail_disconnected",
+      rawEncrypted: null,
+      processedAt: new Date(),
+    })
+    .where(
+      and(
+        inArray(inboundEmails.status, ["pending", "failed"]),
+        sql`${inboundEmails.syncJobId} in (select id from email_sync_jobs where connection_id = ${connectionId})`,
       ),
     );
 }

@@ -24,13 +24,14 @@ import type { GmailRef } from "@/lib/email-connections/gmail-ref";
 import {
   buildImportQuery,
   internalDateOf,
+  matchesImport,
 } from "@/lib/email-connections/gmail/messages";
 import {
   GoogleOAuthError,
   type FetchLike,
 } from "@/lib/email-connections/gmail/oauth";
 import { env } from "@/lib/env";
-import { processInboundEmail } from "@/lib/ingest/process";
+import { MAX_ATTEMPTS, processInboundEmail } from "@/lib/ingest/process";
 import { orderStage } from "@/lib/purchases/order-stage";
 import { recordEvents } from "@/lib/purchases/record-events";
 import { recomputePurchase } from "@/lib/purchases/service";
@@ -55,6 +56,12 @@ import { recomputePurchase } from "@/lib/purchases/service";
 export const BATCH_BUDGET_MS = 45_000;
 export const LEASE_SECONDS = 90;
 export const SCAN_DONE = "__done__";
+/** After the catch-up for mail that arrived during the import. */
+export const CAUGHT_UP = "__caught_up__";
+/** A batch that died mid-email: the email is taken again after this. */
+const STUCK_MINUTES = 10;
+/** Cron batches stay under cron-job.org's 30 s request timeout. */
+export const CRON_BATCH_BUDGET_MS = 25_000;
 /** Older imported orders with no delivery email count as delivered. */
 export const ASSUME_DELIVERED_AFTER_DAYS = 30;
 /** …on this many days after ordering (or their expected date). */
@@ -180,8 +187,7 @@ export async function releaseUnread(jobId: string, code: string) {
     .where(
       and(
         eq(inboundEmails.syncJobId, jobId),
-        eq(inboundEmails.status, "pending"),
-        isNull(inboundEmails.rawEncrypted),
+        inArray(inboundEmails.status, ["pending", "failed"]),
       ),
     );
 }
@@ -273,7 +279,8 @@ export async function runImportStep(
 
   const gmail = gmailClient({
     baseUrl: env().GMAIL_API_BASE_URL,
-    accessToken: () => accessTokenFor(connection.id, { fetch: deps.fetch }),
+    accessToken: (force) =>
+      accessTokenFor(connection.id, { fetch: deps.fetch, force }),
     fetch: deps.fetch,
     sleep: deps.sleep,
   });
@@ -297,7 +304,8 @@ export async function runImportStep(
         ? importRangeFrom(job.dateFrom, await userTimeZone(job.userId))
         : null,
     );
-    while (pageToken !== SCAN_DONE && timeLeft()) {
+    const scanned = () => pageToken === SCAN_DONE || pageToken === CAUGHT_UP;
+    while (!scanned() && timeLeft()) {
       if (!(await stillActive(jobId))) return "busy";
       pageToken = await scanPage(gmail, {
         jobId,
@@ -309,63 +317,30 @@ export async function runImportStep(
     }
 
     // 2. Read, oldest first (only once the whole period is listed).
-    if (pageToken === SCAN_DONE) {
-      while (timeLeft()) {
-        if (!(await stillActive(jobId))) return "busy";
-        const next = await db
-          .select({
-            id: inboundEmails.id,
-            key: inboundEmails.providerMessageId,
-          })
-          .from(inboundEmails)
-          .where(
-            and(
-              eq(inboundEmails.syncJobId, jobId),
-              eq(inboundEmails.status, "pending"),
-              isNull(inboundEmails.rawEncrypted),
-            ),
-          )
-          .orderBy(asc(inboundEmails.receivedAt))
-          .limit(5);
-        if (!next.length) break;
-        for (const row of next) {
-          const ref: GmailRef = {
-            provider: "gmail",
-            connectionId: connection.id,
-            messageId: row.key!.split(":").at(-1)!,
-          };
-          // Only if it's still waiting (a cancel may have released it).
-          const [ready] = await db
-            .update(inboundEmails)
-            .set({ rawEncrypted: encrypt(JSON.stringify(ref), key) })
-            .where(
-              and(
-                eq(inboundEmails.id, row.id),
-                eq(inboundEmails.status, "pending"),
-                isNull(inboundEmails.rawEncrypted),
-              ),
-            )
-            .returning({ id: inboundEmails.id });
-          if (ready) await processInboundEmail(row.id);
-        }
-      }
+    if (scanned()) await readQueued(jobId, connection.id, key, timeLeft);
+
+    // 3. Catch-up: mail that reached Gmail while the import ran (the search
+    // listed the period at its start). Once, after everything is read.
+    if (pageToken === SCAN_DONE && timeLeft() && !(await hasWork(jobId))) {
+      await catchUp(gmail, {
+        jobId,
+        userId: job.userId,
+        accountId: connection.providerAccountId,
+        connectionId: connection.id,
+        initialHistoryId,
+        startedAt: job.startedAt ?? new Date(),
+      });
+      pageToken = CAUGHT_UP;
+      if (timeLeft()) await readQueued(jobId, connection.id, key, timeLeft);
     }
 
-    const remaining = await db.$count(
-      inboundEmails,
-      and(
-        eq(inboundEmails.syncJobId, jobId),
-        eq(inboundEmails.status, "pending"),
-        isNull(inboundEmails.rawEncrypted),
-      ),
-    );
     const counts = await refreshCounts(jobId);
-    if (pageToken !== SCAN_DONE || remaining > 0) {
+    if (pageToken !== CAUGHT_UP || (await hasWork(jobId))) {
       await release(jobId, { errorSummary: null });
       return "continue";
     }
 
-    // 3. Finish.
+    // 4. Finish.
     await assumeOldOrdersDelivered(jobId, job.userId);
     await release(jobId, {
       status: counts.failed > 0 ? "partially_completed" : "completed",
@@ -374,12 +349,7 @@ export async function runImportStep(
     });
     await db
       .update(emailConnections)
-      .set({
-        lastSyncedAt: new Date(),
-        lastSyncStatus: "import_done",
-        // Sync (later) starts from before the scan, so nothing is missed.
-        lastHistoryId: sql`coalesce(${emailConnections.lastHistoryId}, ${initialHistoryId})`,
-      })
+      .set({ lastSyncedAt: new Date(), lastSyncStatus: "import_done" })
       .where(eq(emailConnections.id, connection.id));
     return "done";
   } catch (error) {
@@ -417,6 +387,199 @@ export async function runImportStep(
     await refreshCounts(jobId);
     return "failed";
   }
+}
+
+/**
+ * Work left for this import: emails not read yet, a batch that died while
+ * reading one (taken again after 10 minutes), or a temporary failure still
+ * within its retries (Gmail busy, network).
+ */
+function workCondition(jobId: string) {
+  return and(
+    eq(inboundEmails.syncJobId, jobId),
+    sql`(${inboundEmails.status} in ('pending', 'processing')
+      or (${inboundEmails.status} = 'failed' and ${inboundEmails.attempts} < ${MAX_ATTEMPTS}))`,
+  );
+}
+
+async function hasWork(jobId: string): Promise<boolean> {
+  return (await getDb().$count(inboundEmails, workCondition(jobId))) > 0;
+}
+
+/** Reads what's ready, oldest first, until the time is up or nothing's ready. */
+async function readQueued(
+  jobId: string,
+  connectionId: string,
+  key: string,
+  timeLeft: () => boolean,
+) {
+  const db = getDb();
+  // A batch that died mid-email left it "processing": take it again.
+  await db
+    .update(inboundEmails)
+    .set({ status: "pending" })
+    .where(
+      and(
+        eq(inboundEmails.syncJobId, jobId),
+        eq(inboundEmails.status, "processing"),
+        sql`${inboundEmails.processedAt} < now() - make_interval(mins => ${STUCK_MINUTES})`,
+      ),
+    );
+  while (timeLeft()) {
+    if (!(await stillActive(jobId))) return;
+    const next = await db
+      .select({
+        id: inboundEmails.id,
+        key: inboundEmails.providerMessageId,
+        hasPointer: sql<boolean>`${inboundEmails.rawEncrypted} is not null`,
+      })
+      .from(inboundEmails)
+      .where(
+        and(
+          eq(inboundEmails.syncJobId, jobId),
+          sql`(${inboundEmails.status} = 'pending'
+            or (${inboundEmails.status} = 'failed' and ${inboundEmails.attempts} < ${MAX_ATTEMPTS}
+                and ${inboundEmails.processedAt} < now() - (interval '1 minute' * ${inboundEmails.attempts})))`,
+        ),
+      )
+      .orderBy(asc(inboundEmails.receivedAt))
+      .limit(5);
+    if (!next.length) return;
+    for (const row of next) {
+      if (!row.hasPointer) {
+        const ref: GmailRef = {
+          provider: "gmail",
+          connectionId,
+          messageId: row.key!.split(":").at(-1)!,
+        };
+        // Only if it's still waiting (a cancel may have released it).
+        const [ready] = await db
+          .update(inboundEmails)
+          .set({ rawEncrypted: encrypt(JSON.stringify(ref), key) })
+          .where(
+            and(
+              eq(inboundEmails.id, row.id),
+              eq(inboundEmails.status, "pending"),
+              isNull(inboundEmails.rawEncrypted),
+            ),
+          )
+          .returning({ id: inboundEmails.id });
+        if (!ready) continue;
+      }
+      // Claims the row itself, so a retry cron running at once is harmless.
+      await processInboundEmail(row.id);
+    }
+  }
+}
+
+/**
+ * Finds order emails that reached Gmail after the import's search: Gmail's
+ * change history since the checkpoint taken at the start (or, if Gmail has
+ * forgotten that checkpoint, a search since the import started). Each is
+ * checked against the same filter as the search before it's queued. Saves
+ * the newest checkpoint on the connection for the optional sync later.
+ */
+async function catchUp(
+  gmail: GmailClient,
+  p: {
+    jobId: string;
+    userId: string;
+    accountId: string;
+    connectionId: string;
+    initialHistoryId: string;
+    startedAt: Date;
+  },
+) {
+  const found = new Set<string>();
+  let latest: string | null = null;
+  try {
+    let pageToken: string | null = null;
+    do {
+      const page = await gmail.history(p.initialHistoryId, pageToken);
+      page.ids.forEach((id) => found.add(id));
+      latest = page.historyId ?? latest;
+      pageToken = page.nextPageToken;
+    } while (pageToken);
+  } catch (error) {
+    if (!(error instanceof GmailApiError && error.code === "history_expired"))
+      throw error;
+    // Never silent: fall back to searching since the import started.
+    let pageToken: string | null = null;
+    const since = new Date(p.startedAt.getTime() - 86_400_000);
+    do {
+      const page = await gmail.list(buildImportQuery(since), pageToken);
+      page.ids.forEach((id) => found.add(id));
+      pageToken = page.nextPageToken;
+    } while (pageToken);
+    latest = (await gmail.profile()).historyId;
+  }
+
+  // Already recorded (by this or an earlier import): nothing to check.
+  const keys = [...found].map((id) =>
+    gmailMessageKey(p.userId, p.accountId, id),
+  );
+  const known = new Set(
+    keys.length
+      ? (
+          await getDb()
+            .select({ key: inboundEmails.providerMessageId })
+            .from(inboundEmails)
+            .where(inArray(inboundEmails.providerMessageId, keys))
+        ).map((r) => r.key)
+      : [],
+  );
+  const fresh: { id: string; at: Date | null }[] = [];
+  for (const id of found) {
+    if (known.has(gmailMessageKey(p.userId, p.accountId, id))) continue;
+    try {
+      const m = await gmail.metadata(id);
+      if (matchesImport(m.subject, m.labelIds))
+        fresh.push({ id, at: internalDateOf(m) });
+    } catch (error) {
+      // Deleted again since: nothing to read.
+      if (error instanceof GmailApiError && error.code === "not_found")
+        continue;
+      throw error;
+    }
+  }
+
+  await getDb().transaction(async (tx) => {
+    const [locked] = await tx
+      .select({ status: emailSyncJobs.status })
+      .from(emailSyncJobs)
+      .where(eq(emailSyncJobs.id, p.jobId))
+      .for("update");
+    if (locked?.status !== "running") return;
+    if (fresh.length) {
+      await tx
+        .insert(inboundEmails)
+        .values(
+          fresh.map((m) => ({
+            userId: p.userId,
+            providerMessageId: gmailMessageKey(p.userId, p.accountId, m.id),
+            source: "gmail" as const,
+            syncJobId: p.jobId,
+            status: "pending" as const,
+            receivedAt: m.at ?? new Date(),
+          })),
+        )
+        .onConflictDoNothing();
+    }
+    await tx
+      .update(emailSyncJobs)
+      .set({
+        totalCandidates: sql`${emailSyncJobs.totalCandidates} + ${fresh.length}`,
+        nextPageToken: CAUGHT_UP,
+      })
+      .where(eq(emailSyncJobs.id, p.jobId));
+    if (latest) {
+      // The optional sync (Phase 4) continues from here: nothing missed.
+      await tx
+        .update(emailConnections)
+        .set({ lastHistoryId: latest })
+        .where(eq(emailConnections.id, p.connectionId));
+    }
+  });
 }
 
 async function userTimeZone(userId: string) {
@@ -520,9 +683,11 @@ export type ImportCounts = {
   processed: number;
   created: number;
   updated: number;
+  /** Placed in Review because the order wasn't clear. */
   review: number;
   /** Not an order, or already imported before. */
   skipped: number;
+  /** Couldn't be fetched or read (also listed in Review, to add by hand). */
   failed: number;
 };
 
@@ -533,18 +698,21 @@ export async function refreshCounts(jobId: string): Promise<ImportCounts> {
     total: number;
     finished: number;
     review: number;
+    unreadable: number;
     ignored: number;
-    failed: number;
     created: number;
     updated: number;
     nothing: number;
   }>(sql`
     select
       count(*)::int as total,
-      count(*) filter (where ie.status in ('parsed', 'needs_review', 'ignored', 'failed'))::int as finished,
-      count(*) filter (where ie.status = 'needs_review')::int as review,
+      count(*) filter (where ie.status in ('parsed', 'needs_review', 'ignored')
+        or (ie.status = 'failed' and ie.attempts >= ${MAX_ATTEMPTS}))::int as finished,
+      count(*) filter (where ie.status = 'needs_review'
+        and ie.review_reason is distinct from 'critical_extraction_failure')::int as review,
+      count(*) filter (where (ie.status = 'needs_review' and ie.review_reason = 'critical_extraction_failure')
+        or (ie.status = 'failed' and ie.attempts >= ${MAX_ATTEMPTS}))::int as unreadable,
       count(*) filter (where ie.status = 'ignored')::int as ignored,
-      count(*) filter (where ie.status = 'failed')::int as failed,
       count(*) filter (where ie.status = 'parsed' and exists (
         select 1 from purchase_events e where e.inbound_email_id = ie.id and e.kind = 'created'))::int as created,
       count(*) filter (where ie.status = 'parsed' and ie.purchase_id is not null and not exists (
@@ -566,7 +734,7 @@ export async function refreshCounts(jobId: string): Promise<ImportCounts> {
     updated: row.updated,
     review: row.review,
     skipped: row.ignored + row.nothing + already,
-    failed: row.failed,
+    failed: row.unreadable,
   };
   await db
     .update(emailSyncJobs)
@@ -699,7 +867,8 @@ export async function latestImport(
     selectedPeriod: job.selectedPeriod,
     dateFrom: job.dateFrom,
     dateTo: job.dateTo,
-    scanDone: job.nextPageToken === SCAN_DONE,
+    scanDone:
+      job.nextPageToken === SCAN_DONE || job.nextPageToken === CAUGHT_UP,
     scanned: job.totalCandidates,
     processed: job.processedCount,
     created: job.importedCount,
@@ -714,7 +883,7 @@ export async function latestImport(
 
 /** Cron: advance every active import a batch each (time-boxed overall). */
 export async function runActiveImports(
-  budgetMs = BATCH_BUDGET_MS,
+  budgetMs = CRON_BATCH_BUDGET_MS,
 ): Promise<number> {
   const jobs = await getDb()
     .select({ id: emailSyncJobs.id })
@@ -732,7 +901,7 @@ export async function runActiveImports(
   let ran = 0;
   for (const j of jobs) {
     const left = budgetMs - (Date.now() - started);
-    if (left < 5_000) break;
+    if (left < 3_000) break;
     if ((await runImportStep(j.id, { budgetMs: left })) !== "busy") ran++;
   }
   return ran;

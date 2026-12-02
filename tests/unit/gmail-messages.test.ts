@@ -3,11 +3,13 @@ import {
   GmailApiError,
   gmailClient,
 } from "@/lib/email-connections/gmail/client";
+import { GoogleOAuthError } from "@/lib/email-connections/gmail/oauth";
 import {
   buildImportQuery,
   decodeBody,
   gmailToRawEmail,
   internalDateOf,
+  matchesImport,
   messageParts,
   type GmailMessage,
 } from "@/lib/email-connections/gmail/messages";
@@ -245,5 +247,92 @@ describe("gmailClient", () => {
       },
     ]);
     expect(asked.some((p) => p.endsWith("att-big"))).toBe(false);
+  });
+});
+
+describe("matchesImport (for messages found via Gmail's change history)", () => {
+  it("keeps order-ish subjects, drops personal mail, sent mail and spam", () => {
+    expect(matchesImport("Your order #1042 is confirmed", ["INBOX"])).toBe(
+      true,
+    );
+    expect(matchesImport("Refund initiated for your item", ["INBOX"])).toBe(
+      true,
+    );
+    expect(matchesImport("Out for delivery today", ["INBOX"])).toBe(true);
+    expect(matchesImport("Lunch on Sunday?", ["INBOX"])).toBe(false);
+    expect(matchesImport("Your order is confirmed", ["SENT"])).toBe(false);
+    expect(matchesImport("Your order shipped", ["SPAM"])).toBe(false);
+    expect(matchesImport("Disorderly conduct", ["INBOX"])).toBe(false);
+  });
+});
+
+describe("gmailClient: access tokens", () => {
+  const json = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { "content-type": "application/json" },
+    });
+
+  it("a 401 gets one fresh token, then succeeds", async () => {
+    const asked: (boolean | undefined)[] = [];
+    let calls = 0;
+    const c = gmailClient({
+      baseUrl: "https://gmail.example",
+      accessToken: async (force) => {
+        asked.push(force);
+        return force ? "fresh" : "stale";
+      },
+      fetch: (async (_u: URL, init?: RequestInit) => {
+        calls++;
+        const auth = (init?.headers as Record<string, string>).authorization;
+        return auth === "Bearer fresh"
+          ? json(200, { emailAddress: "x", historyId: "5" })
+          : json(401, {});
+      }) as unknown as typeof fetch,
+      sleep: async () => {},
+    });
+    expect((await c.profile()).historyId).toBe("5");
+    expect(asked).toEqual([false, true]);
+    expect(calls).toBe(2);
+  });
+
+  it("a refused refresh (access removed) surfaces as itself, not as a network retry", async () => {
+    let calls = 0;
+    const c = gmailClient({
+      baseUrl: "https://gmail.example",
+      accessToken: async (force) => {
+        if (force) throw new GoogleOAuthError("invalid_grant");
+        return "stale";
+      },
+      fetch: (async () => {
+        calls++;
+        return json(401, {});
+      }) as unknown as typeof fetch,
+      sleep: async () => {},
+    });
+    await expect(c.profile()).rejects.toMatchObject({ code: "invalid_grant" });
+    expect(calls).toBe(1);
+  });
+
+  it("reads a message's subject and labels (metadata only)", async () => {
+    const c = gmailClient({
+      baseUrl: "https://gmail.example",
+      accessToken: async () => "t",
+      fetch: (async (url: URL) => {
+        expect(url.searchParams.get("format")).toBe("metadata");
+        return json(200, {
+          id: "m9",
+          internalDate: "1000",
+          labelIds: ["INBOX", "CATEGORY_UPDATES"],
+          payload: { headers: [{ name: "Subject", value: "Shipped!" }] },
+        });
+      }) as unknown as typeof fetch,
+    });
+    expect(await c.metadata("m9")).toEqual({
+      id: "m9",
+      internalDate: "1000",
+      labelIds: ["INBOX", "CATEGORY_UPDATES"],
+      subject: "Shipped!",
+    });
   });
 });

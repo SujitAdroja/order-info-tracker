@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { strFromU8, unzipSync } from "fflate";
 import { expect, test, type Page } from "@playwright/test";
@@ -309,11 +311,13 @@ function amazonRefund(id: string, orderId: string, daysAgo: number) {
 }
 
 function mailbox() {
+  const late = amazonId();
   const recent = amazonId();
   const old = amazonId();
   const tooOld = amazonId();
   const ago = (d: number) => new Date(Date.now() - d * DAY);
   return {
+    late,
     recent,
     old,
     tooOld,
@@ -343,6 +347,25 @@ function mailbox() {
       },
       // Outside "last 6 months": never found.
       amazonConfirmation("m-too-old", tooOld, 240),
+      // Arrive while the import runs (after its checkpoint, before Gmail's
+      // search sees them): the catch-up reads the order, not the chat.
+      {
+        ...amazonConfirmation("m-late", late, 0),
+        historyId: 1001,
+        afterCheckpoint: true,
+        hiddenFromSearch: true,
+      },
+      {
+        id: "m-late-personal",
+        internalDate: Date.now(),
+        date: new Date().toUTCString(),
+        from: "A Friend <friend@mail.example>",
+        subject: "Lunch on Sunday?",
+        text: "Are you free?",
+        historyId: 1002,
+        afterCheckpoint: true,
+        hiddenFromSearch: true,
+      },
     ],
   };
 }
@@ -405,8 +428,8 @@ test("import the last 6 months: oldest first, matched, Review, nothing twice", a
     await expect(card.getByTestId("gmail-import-status")).toHaveText(
       "Import finished.",
     );
-    await expect(count(page, "scanned")).toHaveText("5");
-    await expect(count(page, "created")).toHaveText("2");
+    await expect(count(page, "scanned")).toHaveText("6");
+    await expect(count(page, "created")).toHaveText("3");
     await expect(count(page, "updated")).toHaveText("1");
     await expect(count(page, "review")).toHaveText("1");
     await expect(count(page, "skipped")).toHaveText("1");
@@ -424,6 +447,7 @@ test("import the last 6 months: oldest first, matched, Review, nothing twice", a
     expect(orders.map((o) => o.external_order_id)).toEqual([
       box.old,
       box.recent,
+      box.late,
     ]);
     // 150 days old, no delivery email: counted as delivered 5 days after
     // ordering, with a note in its history and no "Did it arrive?".
@@ -451,7 +475,8 @@ test("import the last 6 months: oldest first, matched, Review, nothing twice", a
       select ie.source, ie.status, ie.raw_encrypted is null as no_raw
       from inbound_emails ie join users u on u.id = ie.user_id
       where u.email = ${email}`;
-    expect(rows).toHaveLength(5);
+    // 6 order-ish emails; the personal one was never recorded.
+    expect(rows).toHaveLength(6);
     expect(rows.every((r) => r.source === "gmail" && r.no_raw)).toBe(true);
 
     // Import again: every email is recognised, nothing is added twice.
@@ -464,7 +489,14 @@ test("import the last 6 months: oldest first, matched, Review, nothing twice", a
     const after = await sql`
       select count(*)::int as n from purchases p join users u on u.id = p.user_id
       where u.email = ${email}`;
-    expect(after[0].n).toBe(2);
+    expect(after[0].n).toBe(3);
+
+    // The checkpoint for the optional sync later is the newest one.
+    const [conn] = await sql`
+      select c.last_history_id from email_connections c
+      join users u on u.id = c.user_id
+      where u.email = ${email} and c.disconnected_at is null`;
+    expect(conn.last_history_id).toBe("1002");
   } finally {
     await sql.end();
   }
@@ -480,11 +512,18 @@ test("an import can be cancelled; emails not read yet are released", async ({
   test.setTimeout(180_000);
   const email = await signUp(page);
   const account = gmailAccount();
-  // Many emails, one per page, so the import is still going when we cancel.
-  const messages = Array.from({ length: 60 }, (_, i) =>
-    amazonConfirmation(`m-${i}`, amazonId(), 2 + i),
-  );
-  await seedMailbox(page, account.sub, messages, 1);
+  // Many emails, one per page, and Gmail "busy" at first (the client waits
+  // ~7 s), so the import is surely still going when Cancel is clicked.
+  await page.request.post(`${MOCK_GOOGLE_URL}/__gmail/mailbox`, {
+    data: {
+      sub: account.sub,
+      messages: Array.from({ length: 150 }, (_, i) =>
+        amazonConfirmation(`m-${i}`, amazonId(), 2 + i),
+      ),
+      pageSize: 1,
+      throttle: 3,
+    },
+  });
   await nextConsent(page, { account });
   await connect(page);
 
@@ -523,4 +562,170 @@ test("the Gmail cron needs the cron secret", async ({ request }) => {
   });
   expect(ok.status()).toBe(200);
   expect(await ok.json()).toMatchObject({ ok: true });
+});
+
+// ---------------------------------------------------------------------------
+// Phase 3: hardening
+// ---------------------------------------------------------------------------
+
+const cronGmail = (page: Page) =>
+  page.request.get("/api/cron/gmail", {
+    headers: { authorization: `Bearer ${E2E_SECRETS.CRON_SECRET}` },
+  });
+
+test("a batch that died mid-import: the next one carries on, nothing lost or doubled (with Google throttling)", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const email = await signUp(page);
+  const account = gmailAccount();
+  const ids = Array.from({ length: 4 }, () => amazonId());
+  // One per page; Gmail answers "too busy" to the first 3 calls.
+  await page.request.post(`${MOCK_GOOGLE_URL}/__gmail/mailbox`, {
+    data: {
+      sub: account.sub,
+      messages: ids.map((id, i) => amazonConfirmation(`m-${i}`, id, 3 + i)),
+      pageSize: 1,
+      throttle: 3,
+    },
+  });
+  await nextConsent(page, { account });
+  await connect(page);
+
+  const sql = db();
+  try {
+    // The state a crashed batch leaves: listed up to page 2, one email
+    // stuck "processing" for 11 minutes, the lease long expired. (Built
+    // directly, since a real crash can't be timed in a browser test.)
+    const [conn] = await sql`
+      select c.id, c.user_id, c.provider_account_id from email_connections c
+      join users u on u.id = c.user_id
+      where u.email = ${email} and c.disconnected_at is null`;
+    const [job] = await sql`
+      insert into email_sync_jobs (connection_id, user_id, job_type, selected_period,
+        date_from, date_to, status, total_candidates, next_page_token,
+        initial_history_id, started_at, lease_until)
+      values (${conn.id}, ${conn.user_id}, 'historical', '6_months',
+        current_date - 180, current_date, 'running', 2, '2', '1000',
+        now() - interval '20 minutes', now() - interval '5 minutes')
+      returning id`;
+    // Newest first in Gmail: pages 0 and 1 were m-0 and m-1.
+    await sql`
+      insert into inbound_emails (user_id, provider_message_id, source, sync_job_id,
+        status, received_at, processed_at, attempts)
+      values
+        (${conn.user_id}, ${`gmail:${conn.user_id}:${conn.provider_account_id}:m-0`},
+          'gmail', ${job.id}, 'processing', now() - interval '3 days',
+          now() - interval '11 minutes', 1),
+        (${conn.user_id}, ${`gmail:${conn.user_id}:${conn.provider_account_id}:m-1`},
+          'gmail', ${job.id}, 'pending', now() - interval '4 days', null, 0)`;
+
+    // Only the cron drives it (no page open): a few runs finish it.
+    await expect
+      .poll(
+        async () => {
+          await cronGmail(page);
+          const [j] =
+            await sql`select status from email_sync_jobs where id = ${job.id}`;
+          return j.status;
+        },
+        { timeout: 180_000, intervals: [1000] },
+      )
+      .toBe("completed");
+
+    const [done] = await sql`
+      select total_candidates, imported_count, failed_count, skipped_count
+      from email_sync_jobs where id = ${job.id}`;
+    expect(done).toEqual({
+      total_candidates: 4,
+      imported_count: 4,
+      failed_count: 0,
+      skipped_count: 0,
+    });
+    const orders = await sql`
+      select external_order_id from purchases p join users u on u.id = p.user_id
+      where u.email = ${email} order by external_order_id`;
+    expect(orders.map((o) => o.external_order_id)).toEqual([...ids].sort());
+  } finally {
+    await sql.end();
+  }
+});
+
+test("Gmail access removed mid-import: the import stops cleanly and asks to reconnect", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await signUp(page);
+  const account = gmailAccount();
+  await seedMailbox(
+    page,
+    account.sub,
+    Array.from({ length: 60 }, (_, i) =>
+      amazonConfirmation(`m-${i}`, amazonId(), 2 + i),
+    ),
+    1,
+  );
+  await nextConsent(page, { account });
+  await connect(page);
+
+  const card = page.getByTestId("gmail-import");
+  await card.getByRole("button", { name: "Continue" }).click();
+  await card.getByRole("button", { name: "Start import" }).click();
+  await expect(card.getByTestId("gmail-import-progress")).toBeVisible();
+  // At Google: Security → Third-party connections → remove KeepTrack.
+  await page.request.post(`${MOCK_GOOGLE_URL}/__gmail/revoke-account`, {
+    data: { sub: account.sub },
+  });
+
+  await expect(card.getByTestId("gmail-import-status")).toContainText(
+    "Gmail access ended",
+    { timeout: 90_000 },
+  );
+  await page.reload();
+  await expect(page.getByTestId("gmail-status")).toContainText(
+    "reconnect to keep importing",
+  );
+  await expect(
+    page.getByRole("link", { name: "Reconnect Gmail" }),
+  ).toBeVisible();
+});
+
+test("nothing from a Gmail import reaches the server logs", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await signUp(page);
+  const account = gmailAccount();
+  const orderId = amazonId();
+  const secretSubject = `Your order ${orderId} has been placed`;
+  await seedMailbox(page, account.sub, [
+    amazonConfirmation("m-log", orderId, 4),
+  ]);
+  await nextConsent(page, { account });
+  await connect(page);
+  await runImport(page);
+  await expect(count(page, "created")).toHaveText("1");
+
+  // next dev writes server (and browser console) output here.
+  const log = await readFile(
+    path.join(
+      process.cwd(),
+      ".next-e2e",
+      "dev",
+      "logs",
+      "next-development.log",
+    ),
+    "utf8",
+  ).catch(() => "");
+  expect(log.length).toBeGreaterThan(0);
+  for (const secret of [
+    orderId,
+    secretSubject,
+    account.email,
+    "Steel Water Bottle",
+    "auto-confirm@amazon.in",
+  ]) {
+    expect(log, `log must not contain "${secret}"`).not.toContain(secret);
+  }
+  expect(log).not.toMatch(/\b(at|rt)-[0-9a-f]{24}\b/); // OAuth tokens
 });

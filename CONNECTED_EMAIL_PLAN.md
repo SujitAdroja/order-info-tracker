@@ -166,10 +166,10 @@ tests/unit/gmail-*.test.ts, tests/e2e/connected-email.spec.ts, tests/e2e/mock-go
 - [x] Unit tests: state/PKCE, callback errors, token exchange failure, encrypt/decrypt, refresh failure, one-account, disconnect
 - [x] Browser test with the mock Google: connect → status shown → disconnect
 - [x] Full regression (unit + browser), PROGRESS.md, PROJECT_CONTEXT.md, FEATURES.md
-- [x] 🔒 Commit (`62fc5ea`, approved 1 Dec 2026) · [ ] 🔒 owner runs prod migrations 0009 + 0010 → 🔒 push
+- [x] 🔒 Commit (`62fc5ea`, approved 1 Dec 2026) · [x] owner ran prod migrations 0009 + 0010 · [x] pushed and deployed 2 Dec 2026 (`4f3c8d7`)
 - [x] Tried live with the owner's real Gmail (Google Cloud client in Testing mode): connected ✅
 
-### Phase 2 — Historical import ✅ built and tested locally (awaiting commit approval)
+### Phase 2 — Historical import ✅ committed and deployed (`4f3c8d7`, 2 Dec 2026); hidden on production until the Gmail env vars are set
 
 Owner decisions (1 Dec 2026): imported orders older than 30 days with no delivery email **count as delivered** (5 days after ordering, or their passed expected date), so they don't sit under "On the way" or trigger "Did it arrive?"; migration **0010** adds `email_sync_jobs.lease_until` (one batch per import at a time).
 
@@ -189,16 +189,18 @@ Owner decisions (1 Dec 2026): imported orders older than 30 days with no deliver
 - [x] Tests: unit (query, MIME → RawEmail, charsets, PDFs, retries/backoff, 403 kinds, 404, expired history); browser (period → confirm → summary; oldest-first matching; Review; skipped newsletter; 8-month-old email outside 6 months; assumed delivery + no reminder; re-import adds nothing; pagination at 2 per page; cancel; cron needs its secret; axe light/dark on the import screens)
 - [ ] Not tested by a dedicated test yet: an email both forwarded and imported (merge rules by order number prevent a duplicate order); an import of "All available history" end to end
 - [ ] 🔒 cron-job.org job for `/api/cron/gmail` (every 5–15 min) once pushed
-- [ ] Full regression, docs → 🔒 commit / push
+- [x] Full regression, docs → commit / push (approved)
 
-### Phase 3 — Import hardening
+### Phase 3 — Import hardening ✅ built and tested locally (awaiting commit approval)
 
-- [ ] Resume after interruption (job continues from the saved page token; processed rows are skipped by id)
-- [ ] 429 / 5xx retry with backoff; quota-aware pacing (messages.get ≈ 5 units, under 250 units/s/user)
-- [ ] Token refresh mid-job; revoked mid-job → job `failed` with a safe reason, connection `revoked`
-- [ ] Race-free hand-off: after the scan, process history since `initial_history_id` and save the checkpoint
-- [ ] `partially_completed` when some messages failed; accurate counts
-- [ ] Log audit: no tokens, bodies, subjects or addresses in logs (test that scans logged output)
+- [x] Resume after interruption: the job continues from the saved page token (saved with each page); an email left "processing" by a dead batch is taken again after 10 minutes; temporary failures are retried (backoff 1 min × attempts, up to 4 tries); the job finishes only when nothing is left
+- [x] 429 / 5xx / 403-rate-limit retry with backoff inside a batch; if Google stays busy the batch ends and the next one carries on ("Gmail asked us to slow down" in the progress). Pacing: listing reads 10 arrival times at a time, emails are read one by one (well under Gmail's per-user quota)
+- [x] Token refresh mid-job; a 401 gets one fresh token. Access removed at Google mid-job → the refresh is refused → connection `expired`, job `failed` ("Gmail access ended… reconnect"), unread emails released for after reconnecting. (A refused refresh used to be retried as a network error: fixed.)
+- [x] Race-free hand-off: after reading, a catch-up asks Gmail's change history for messages added since the checkpoint taken at the start, checks each with the same subject filter (personal mail is never recorded), reads the new order emails, and saves the newest checkpoint on the connection for Phase 4. If Gmail has forgotten the checkpoint, it searches since the import started instead (never silently skipped)
+- [x] `partially_completed` when some emails couldn't be fetched or read; counts no longer double-count them: "Couldn't be read (in Review)" is separate from "Waiting in Review"
+- [x] Cron batches run ≤ 25 s (cron-job.org's free plan waits 30 s); batches started by the page keep 45 s
+- [x] Log audit: browser test reads the dev server log after an import and checks no order number, subject, item, sender, Gmail address or token appears
+- [x] Tests: unit 16 for Gmail (subject filter, 401 → one refresh, refused refresh not retried, metadata); browser: catch-up (an order arriving mid-import is read, a personal email isn't recorded, checkpoint saved), resume after a dead batch with Google throttling (cron only), access removed mid-import, logs; cancel test made deterministic
 - [ ] Full regression + browser tests → 🔒 commit / push
 
 ### Phase 4 — Optional ongoing sync

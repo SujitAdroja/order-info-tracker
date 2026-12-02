@@ -16,6 +16,8 @@ const accessTokens = new Map(); // access token → account
 // Gmail mailboxes by account sub: [{ id, internalDate, from, to, subject, date, html, text }]
 const mailboxes = new Map();
 const pageSizes = new Map();
+// Gmail answers 429 to this many API calls next (per account).
+const throttles = new Map();
 
 const GMAIL = "https://www.googleapis.com/auth/gmail.readonly";
 const rand = () => randomBytes(12).toString("hex");
@@ -77,6 +79,20 @@ http
       const body = JSON.parse((await readBody(req)) || "{}");
       mailboxes.set(body.sub, body.messages ?? []);
       pageSizes.set(body.sub, body.pageSize ?? null);
+      throttles.set(body.sub, body.throttle ?? 0);
+      return send(res, 200, { ok: true });
+    }
+    // Add a message later (arrives "during" an import).
+    if (req.method === "POST" && url.pathname === "/__gmail/add") {
+      const body = JSON.parse((await readBody(req)) || "{}");
+      mailboxes.get(body.sub)?.push(body.message);
+      return send(res, 200, { ok: true });
+    }
+    // The user removes the app's access at Google: every token stops working.
+    if (req.method === "POST" && url.pathname === "/__gmail/revoke-account") {
+      const { sub } = JSON.parse((await readBody(req)) || "{}");
+      for (const [t, a] of accessTokens) if (a.sub === sub) revoked.add(t);
+      for (const [t, a] of refreshTokens) if (a.sub === sub) revoked.add(t);
       return send(res, 200, { ok: true });
     }
 
@@ -90,12 +106,38 @@ http
       if (!account || revoked.has(token))
         return send(res, 401, { error: { code: 401 } });
       const box = mailboxes.get(account.sub) ?? [];
+      const left = throttles.get(account.sub) ?? 0;
+      if (left > 0) {
+        throttles.set(account.sub, left - 1);
+        return send(res, 429, { error: { code: 429 } });
+      }
       const rest = url.pathname.slice("/gmail/v1/users/me/".length);
+      // Messages without a historyId were there before the checkpoint (1000).
+      const historyOf = (m) => m.historyId ?? 1000;
+      const newest = Math.max(1000, ...box.map(historyOf));
       if (rest === "profile")
+        // `afterCheckpoint` messages arrive just after an import's start.
         return send(res, 200, {
           emailAddress: account.email,
-          historyId: "1000",
+          historyId: String(
+            Math.max(
+              1000,
+              ...box.filter((m) => !m.afterCheckpoint).map(historyOf),
+            ),
+          ),
         });
+      if (rest === "history") {
+        const start = Number(url.searchParams.get("startHistoryId"));
+        if (start < 500) return send(res, 404, { error: { code: 404 } }); // forgotten
+        const added = box.filter((m) => historyOf(m) > start);
+        return send(res, 200, {
+          history: added.map((m) => ({
+            id: String(historyOf(m)),
+            messagesAdded: [{ message: { id: m.id, threadId: m.id } }],
+          })),
+          historyId: String(newest),
+        });
+      }
       if (rest === "messages") {
         const q = url.searchParams.get("q") ?? "";
         const after = Number(q.match(/after:(\d+)/)?.[1] ?? 0) * 1000;
@@ -104,6 +146,8 @@ http
           .map((w) => w.replace(/"/g, "").toLowerCase())
           .filter(Boolean);
         const matches = box
+          // Not in Gmail's search index yet (arrived moments ago).
+          .filter((m) => !m.hiddenFromSearch)
           .filter((m) => m.internalDate > after)
           .filter((m) => words.some((w) => m.subject.toLowerCase().includes(w)))
           .sort((a, b) => b.internalDate - a.internalDate); // newest first, like Gmail
@@ -128,6 +172,13 @@ http
           return send(res, 200, {
             id: m.id,
             internalDate: String(m.internalDate),
+          });
+        if (url.searchParams.get("format") === "metadata")
+          return send(res, 200, {
+            id: m.id,
+            internalDate: String(m.internalDate),
+            labelIds: m.labelIds ?? ["INBOX"],
+            payload: { headers: [{ name: "Subject", value: m.subject }] },
           });
         const b64 = (s) => Buffer.from(s, "utf8").toString("base64url");
         return send(res, 200, {

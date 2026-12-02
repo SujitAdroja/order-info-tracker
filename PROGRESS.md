@@ -554,4 +554,19 @@ Deviations from the spec (please review): progress comes from a server action th
 
 Tests: `tests/unit/gmail-messages.test.ts` (12); `tests/e2e/connected-email.spec.ts` now 7 (import, cancel, cron auth, axe on import screens). The mock Google serves a Gmail mailbox (`tests/e2e/mocks/google-api.mjs`).
 
+## Connected Email Import (Gmail): Phase 3, import hardening ✅ (2026-12-02, local; not committed)
+
+Phases 1–2 are live (`62fc5ea`, `4f3c8d7`, deployed 2026-12-02; Gmail keys set in Vercel by the owner; the owner tried an import on production). Cron jobs on cron-job.org are not set up yet (owner's choice; reminder set).
+
+| Item                                                                                                                                                              | Where                                                                                                                |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Catch-up after reading: Gmail change history since the start checkpoint (fallback: search since the import started), same subject filter, newest checkpoint saved | `lib/email-connections/import.ts` (`catchUp`), `gmail/messages.ts` (`matchesImport`), `gmail/client.ts` (`metadata`) |
+| Resume: stuck "processing" emails retaken after 10 min; temporary failures retried with backoff; job ends only when no work is left                               | `lib/email-connections/import.ts` (`readQueued`, `hasWork`)                                                          |
+| 401 → one forced token refresh; a refused refresh is no longer retried as a network error                                                                         | `gmail/client.ts`, `connections.ts` (`accessTokenFor` `force`)                                                       |
+| Access ended mid-job: job failed as "access ended", unread emails released                                                                                        | `connections.ts` (`markConnection`)                                                                                  |
+| Counts: unreadable emails counted once ("Couldn't be read (in Review)"); `partially_completed` when there are any                                                 | `import.ts` (`refreshCounts`), `components/settings/gmail-import.tsx`                                                |
+| Cron batches ≤ 25 s for cron-job.org's 30 s timeout                                                                                                               | `import.ts` (`CRON_BATCH_BUDGET_MS`)                                                                                 |
+
+Tests: `tests/unit/gmail-messages.test.ts` (16); `tests/e2e/connected-email.spec.ts` (10): catch-up, resume with throttling, access removed mid-import, nothing in the logs. Mock Google: change history, metadata, throttling, revoke an account.
+
 ## Next: Phase 7 — Launch

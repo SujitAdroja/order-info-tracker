@@ -46,6 +46,23 @@ export function buildImportQuery(after: Date | null): string {
   return parts.join(" ");
 }
 
+const SUBJECT_WORDS = [...GMAIL_FILTER_SUBJECT, ...SUBJECT_EXTRA].map((w) =>
+  w.replace(/"/g, "").toLowerCase(),
+);
+const SKIP_LABELS = new Set(["SENT", "DRAFT", "SPAM", "TRASH", "CHAT"]);
+
+/**
+ * The same filter as the search, for messages found another way (Gmail's
+ * change history lists every new message, not just matching ones).
+ */
+export function matchesImport(subject: string, labelIds: string[]): boolean {
+  if (labelIds.some((l) => SKIP_LABELS.has(l))) return false;
+  const s = subject.toLowerCase();
+  return SUBJECT_WORDS.some((w) =>
+    new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(s),
+  );
+}
+
 function header(headers: GmailHeader[] | undefined, name: string) {
   const lower = name.toLowerCase();
   return headers?.find((h) => h.name.toLowerCase() === lower)?.value ?? null;

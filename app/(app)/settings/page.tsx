@@ -143,7 +143,7 @@ async function SettingsContent() {
         <CardContent className="grid gap-3 text-sm">
           <p className="text-muted-foreground">
             Let Gmail forward order emails automatically, using a filter you
-            control. We never get access to your inbox.
+            control. This way KeepTrack never gets access to your inbox.
           </p>
           <Link
             href="/onboarding"

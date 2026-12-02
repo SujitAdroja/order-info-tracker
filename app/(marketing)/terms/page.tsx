@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: "Terms" };
 
 export default function TermsPage() {
   return (
-    <LegalPage title="Terms" updated="25 November 2026">
+    <LegalPage title="Terms" updated="2 December 2026">
       <p>
         These terms explain what you can expect from KeepTrack and what we
         expect from you. By using KeepTrack you agree to them. See also our{" "}
@@ -18,8 +18,9 @@ export default function TermsPage() {
 
       <h2>What KeepTrack does</h2>
       <p>
-        KeepTrack reads the order emails you forward (or the details you enter),
-        works out return deadlines, and reminds you before they pass. It&apos;s
+        KeepTrack reads the order emails you forward, the order emails it finds
+        in your Gmail if you choose to connect it, or the details you enter. It
+        works out return deadlines and reminds you before they pass. It&apos;s
         free to use.
       </p>
 
@@ -47,7 +48,10 @@ export default function TermsPage() {
           Keep your forwarding address private — anyone who knows it can send
           emails to your account.
         </li>
-        <li>Only forward emails you&apos;re allowed to share with us.</li>
+        <li>
+          Only forward emails you&apos;re allowed to share with us, and only
+          connect a Gmail account that is yours.
+        </li>
         <li>
           Don&apos;t use KeepTrack to send spam, attack the service, or access
           other people&apos;s data.

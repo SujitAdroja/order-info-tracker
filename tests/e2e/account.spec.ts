@@ -246,7 +246,19 @@ test("legal pages, export needs a session, unknown pages show a 404", async ({
     page.getByRole("heading", { level: 1, name: "Privacy" }),
   ).toBeVisible();
   await expect(
-    page.getByText("We never get access to your inbox"),
+    page.getByRole("heading", {
+      name: "Your inbox: forwarding by default, Gmail only if you choose",
+    }),
+  ).toBeVisible();
+  // Google's review requires the Limited Use statement for Gmail data.
+  await expect(
+    page.getByRole("link", { name: "Google API Services User Data Policy" }),
+  ).toHaveAttribute(
+    "href",
+    "https://developers.google.com/terms/api-services-user-data-policy",
+  );
+  await expect(
+    page.getByText("including the Limited Use requirements"),
   ).toBeVisible();
   await page.getByRole("link", { name: "Terms" }).click();
   await expect(

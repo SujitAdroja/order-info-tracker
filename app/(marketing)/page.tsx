@@ -94,7 +94,7 @@ const FORWARD_STEPS = [
 ] as const;
 
 const PRIVACY = [
-  "We never ask you to sign in to Gmail or Outlook. We only see the emails you forward.",
+  "Forwarding is the default: we only see the emails you send. Connecting Gmail is optional, read-only, and you can disconnect any time.",
   "Each email is deleted as soon as the order details are read.",
   "Screenshots are read, then thrown away. We don’t store them.",
   "Getting emails you didn’t forward? Get a new address in Settings.",
@@ -108,7 +108,7 @@ const FAQ = [
   },
   {
     q: "Do you read my inbox?",
-    a: "No. KeepTrack never connects to your email account. It only sees the emails you forward to your private address, and deletes each one once the order details are read.",
+    a: "Only if you choose to. By default KeepTrack never connects to your email account: it only sees the emails you forward to your private address. You can connect Gmail (read-only) to bring in past orders; KeepTrack then searches for order emails and opens only those, and you can disconnect at any time. Each email is deleted once the order details are read.",
   },
   {
     q: "What if I forget to forward the shipping or delivery email?",
@@ -198,7 +198,7 @@ export default function LandingPage({ searchParams }: PageProps<"/">) {
             <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground">
               {[
                 "Free to use",
-                "No access to your inbox",
+                "Inbox access only if you choose",
                 "Android and iPhone",
               ].map((t) => (
                 <li key={t} className="flex items-center gap-1.5">

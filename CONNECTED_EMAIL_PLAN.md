@@ -203,7 +203,7 @@ Owner decisions (1 Dec 2026): imported orders older than 30 days with no deliver
 - [x] Tests: unit 16 for Gmail (subject filter, 401 → one refresh, refused refresh not retried, metadata); browser: catch-up (an order arriving mid-import is read, a personal email isn't recorded, checkpoint saved), resume after a dead batch with Google throttling (cron only), access removed mid-import, logs; cancel test made deterministic
 - [ ] Full regression + browser tests → 🔒 commit / push
 
-### Phase 4 — Optional ongoing sync ✅ built and tested locally (awaiting commit approval)
+### Phase 4 — Optional ongoing sync ✅ live (`5327ea2`, 2 Dec 2026)
 
 - [x] Switch "Automatically check Gmail for new order updates" (**off by default**), separate from the connection, under Settings → Connected email → New emails; flips at once and is put back if saving fails
 - [x] `/api/cron/gmail` queues a check for connections that are on, connected and not checked in 10 minutes (and have nothing running), then advances imports and checks a batch each (≤ 25 s)
@@ -219,7 +219,12 @@ Owner decisions (1 Dec 2026): imported orders older than 30 days with no deliver
 
 ### Phase 5 — Production readiness (before anyone else uses it)
 
-- [ ] 🔒 Privacy policy + consent copy updated (Gmail access, what's read, retention, revoke)
+- [x] Privacy policy updated and signed off by the owner (2 Dec 2026): optional Gmail section (read-only permission and why it's mailbox-level, what's read and when, what's kept, encrypted keys, automatic checking off by default, disconnect and revoke, imported orders kept, no human reading), Google's **Limited Use** statement linking the API Services User Data Policy, Google listed among the services, "What we store", "Your choices" and account deletion updated
+- [x] Terms: Gmail import mentioned; connect only your own Gmail
+- [x] Landing page and Settings: "never access your inbox" claims changed to "inbox access only if you choose" (hero chip, privacy list, FAQ); the Gmail auto-forward card now says forwarding never gives inbox access
+- [x] 🔒 Owner signed off the wording (2 Dec 2026)
+- [ ] A contact email (`CONTACT_EMAIL`) for the policy and for Google's verification form
+- [ ] 🔒 Before Google verification: a home page and privacy policy on a domain you own (Google checks domain ownership), app logo, and a demo video of the Gmail permission in use
 - [ ] 🔒 Google OAuth verification; restricted-scope compliance; CASA security assessment
 - [ ] Encryption key management checked (token re-encryption plan if the key rotates)
 - [ ] Production callback URL and env vars verified

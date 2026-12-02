@@ -171,7 +171,7 @@ Last updated: 1 Dec 2026 (production: `f608938`).
 - [x] Connect one Gmail account (Google OAuth, read-only, optional, disconnect any time); built, live on your local setup
 - [x] Import past orders: last 6 months or all history, only after you confirm; progress, cancel and summary (built locally, not pushed yet)
 - [x] Imported emails go through the same reading, matching and Review as forwarded ones, oldest first, with no duplicates; old orders with no delivery email count as delivered
-- [ ] Optional ongoing sync for new order emails (off by default)
+- [x] Optional ongoing sync for new order emails (off by default; "Check now"); built locally, needs the cron-job.org job to run automatically
 - [ ] Before others can use it: Google verification and security assessment for the Gmail permission
 
 ### Reading more emails better

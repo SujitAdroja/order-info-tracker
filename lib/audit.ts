@@ -16,7 +16,9 @@ export type AuditAction =
   | "push.subscribe"
   | "push.unsubscribe"
   | "gmail.connect"
-  | "gmail.disconnect";
+  | "gmail.disconnect"
+  | "gmail.sync_on"
+  | "gmail.sync_off";
 
 export async function audit(
   userId: string | null,

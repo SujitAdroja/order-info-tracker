@@ -39,9 +39,19 @@ npx tsc --noEmit
 npx vitest run
 ```
 
-- If app code, routes, or UI changed, also run the browser suite (it takes ~10 minutes, so
-  run it in the background):
-  `rm -f .next-e2e/dev/lock && npx playwright test --reporter=list`
+- Browser tests (owner's rule, 2026-12-02): pick by what changed.
+  - **Full suite** (~13 minutes, run it in the background) when shared code changed: the
+    email pipeline (`lib/ingest/*`), the schema or migrations (`lib/db`, `drizzle/`),
+    sign-in (`lib/auth*`, `proxy.ts`), the app layout, Settings or shared components and
+    styles (`app/(app)/layout.tsx`, `app/(app)/settings/page.tsx`, `components/ui`,
+    `app/globals.css`), deadlines, reminders or item journeys (`lib/deadlines`,
+    `lib/reminders`, `lib/purchases`), `playwright.config.ts`; and at the end of a whole
+    feature or before inviting users:
+    `rm -f .next-e2e/dev/lock && npx playwright test --reporter=list`
+  - **Otherwise** (a self-contained change): the feature's own specs plus
+    `tests/e2e/a11y.spec.ts` if a screen changed, e.g.
+    `npx playwright test tests/e2e/connected-email.spec.ts tests/e2e/a11y.spec.ts`
+  - Say in the review which one ran and why.
 - Run `npm run build` when config, routes, or server code changed.
 - If something fails, fix it or report it in the review; never hide a failure.
 

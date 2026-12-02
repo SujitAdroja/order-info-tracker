@@ -569,4 +569,18 @@ Phases 1–2 are live (`62fc5ea`, `4f3c8d7`, deployed 2026-12-02; Gmail keys set
 
 Tests: `tests/unit/gmail-messages.test.ts` (16); `tests/e2e/connected-email.spec.ts` (10): catch-up, resume with throttling, access removed mid-import, nothing in the logs. Mock Google: change history, metadata, throttling, revoke an account.
 
+## Connected Email Import (Gmail): Phase 4, optional ongoing sync ✅ (2026-12-02, local; not committed)
+
+Phase 3 is live (`75aea5c`).
+
+| Item                                                                                                                                                                   | Where                                                                                                |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Switch (off by default), Check now (once a minute), status; schedule due checks (10 min); a check = change history since the checkpoint, reusing the import's catch-up | `lib/email-connections/sync.ts`, `import.ts` (`runSyncBody`, `runActiveJobs`, `catchUp` generalised) |
+| Cron: queue due checks, then run imports and checks                                                                                                                    | `app/api/cron/gmail/route.ts`                                                                        |
+| UI: "New emails" card with the switch, last checked result, Check now                                                                                                  | `components/settings/gmail-sync.tsx`, `app/(app)/settings/email/page.tsx`                            |
+| Actions: set sync, check now, follow a running check                                                                                                                   | `app/actions/email-connections.ts`                                                                   |
+| Audit: `gmail.sync_on`, `gmail.sync_off`                                                                                                                               | `lib/audit.ts`                                                                                       |
+
+Tests: `tests/e2e/connected-email.spec.ts` now 13 (3 for sync). Ran the Gmail and accessibility specs only (no shared code changed, per the owner's test-scope rule).
+
 ## Next: Phase 7 — Launch

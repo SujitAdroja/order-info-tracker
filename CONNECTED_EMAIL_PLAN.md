@@ -203,16 +203,19 @@ Owner decisions (1 Dec 2026): imported orders older than 30 days with no deliver
 - [x] Tests: unit 16 for Gmail (subject filter, 401 → one refresh, refused refresh not retried, metadata); browser: catch-up (an order arriving mid-import is read, a personal email isn't recorded, checkpoint saved), resume after a dead batch with Google throttling (cron only), access removed mid-import, logs; cancel test made deterministic
 - [ ] Full regression + browser tests → 🔒 commit / push
 
-### Phase 4 — Optional ongoing sync
+### Phase 4 — Optional ongoing sync ✅ built and tested locally (awaiting commit approval)
 
-- [ ] Toggle "Automatically check Gmail for new order updates" (**off by default**), independent of the connection
-- [ ] `/api/cron/gmail`: only `sync_enabled` + `connected`; refresh tokens; `history.list` since the checkpoint (messageAdded); candidate filter; dedupe; process; advance the checkpoint only after success
-- [ ] Expired history id → `last_sync_status = needs_recovery`; recovery = a bounded re-scan since `last_synced_at` minus 1 day, deduplicated; never silently reset
-- [ ] "Sync now" button; last synced time and status shown
-- [ ] Turning sync off stops future runs without disconnecting; disconnect stops everything
-- [ ] Reminders cron and the retry cron are unaffected (separate endpoint)
-- [ ] Tests: off by default, disabled not scheduled, enable/disable, new messages once, no duplicates, checkpoint advance, expired history recovery, disconnect stops sync
-- [ ] 🔒 cron-job.org job for `/api/cron/gmail`; full regression → 🔒 commit / push
+- [x] Switch "Automatically check Gmail for new order updates" (**off by default**), separate from the connection, under Settings → Connected email → New emails; flips at once and is put back if saving fails
+- [x] `/api/cron/gmail` queues a check for connections that are on, connected and not checked in 10 minutes (and have nothing running), then advances imports and checks a batch each (≤ 25 s)
+- [x] A check = Gmail's change history since the connection's checkpoint (saved by the import's catch-up, or "now" the first time: sync never back-fills), the same subject filter, already-recorded emails skipped, the rest read through the normal pipeline; the checkpoint advances in the same transaction that records what was found
+- [x] Gmail forgot the checkpoint → a search of the days since the last check (minus 1 day), deduplicated; `last_sync_status = recovered` and the card says so (never silent)
+- [x] "Check now" (works with the switch off; once a minute); "Last checked …: N new orders, N updated, N in Review / nothing new"; "Checking…" while it runs (the page follows it and keeps it moving)
+- [x] Turning it off cancels a queued check and stops future ones without disconnecting; disconnecting turns it off; reconnecting starts with it off
+- [x] An import and a check never run at once for one mailbox (the unique active-job index); the import screen says "Gmail is busy…" if one is running
+- [x] Reminders and retry crons unaffected (separate endpoint; no shared code changed)
+- [x] Tests (browser): off by default and not scheduled; on → first check sets the checkpoint without back-filling; a new order email read once (second check finds nothing); off → not read, still connected; Check now with it off; forgotten checkpoint recovered and reported; disconnect/reconnect leaves it off; axe light/dark on the card
+- [ ] 🔒 cron-job.org job for `/api/cron/gmail` (see §6; needed for automatic checks to happen) → 🔒 commit / push
+- Known limit: while the Google app is in Testing mode, Google ends access after 7 days, so automatic checks stop weekly until you reconnect (Phase 5: verification)
 
 ### Phase 5 — Production readiness (before anyone else uses it)
 

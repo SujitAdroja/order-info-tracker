@@ -286,6 +286,9 @@ export async function runImportStep(
   });
 
   try {
+    if (job.jobType === "incremental")
+      return await runSyncBody(gmail, job, connection, key, timeLeft);
+
     // Checkpoint for the later sync hand-off, taken before scanning (so
     // mail arriving during the import is caught by the first sync).
     let initialHistoryId = job.initialHistoryId;
@@ -327,8 +330,10 @@ export async function runImportStep(
         userId: job.userId,
         accountId: connection.providerAccountId,
         connectionId: connection.id,
-        initialHistoryId,
-        startedAt: job.startedAt ?? new Date(),
+        startHistoryId: initialHistoryId,
+        fallbackSince: new Date(
+          (job.startedAt ?? new Date()).getTime() - 86_400_000,
+        ),
       });
       pageToken = CAUGHT_UP;
       if (timeLeft()) await readQueued(jobId, connection.id, key, timeLeft);
@@ -486,16 +491,19 @@ async function catchUp(
     userId: string;
     accountId: string;
     connectionId: string;
-    initialHistoryId: string;
-    startedAt: Date;
+    /** Gmail's checkpoint to read changes from. */
+    startHistoryId: string;
+    /** If Gmail forgot the checkpoint: search from this moment instead. */
+    fallbackSince: Date;
   },
-) {
+): Promise<{ recovered: boolean }> {
   const found = new Set<string>();
   let latest: string | null = null;
+  let recovered = false;
   try {
     let pageToken: string | null = null;
     do {
-      const page = await gmail.history(p.initialHistoryId, pageToken);
+      const page = await gmail.history(p.startHistoryId, pageToken);
       page.ids.forEach((id) => found.add(id));
       latest = page.historyId ?? latest;
       pageToken = page.nextPageToken;
@@ -503,11 +511,14 @@ async function catchUp(
   } catch (error) {
     if (!(error instanceof GmailApiError && error.code === "history_expired"))
       throw error;
-    // Never silent: fall back to searching since the import started.
+    // Never silent: fall back to a search (reported as "recovered").
+    recovered = true;
     let pageToken: string | null = null;
-    const since = new Date(p.startedAt.getTime() - 86_400_000);
     do {
-      const page = await gmail.list(buildImportQuery(since), pageToken);
+      const page = await gmail.list(
+        buildImportQuery(p.fallbackSince),
+        pageToken,
+      );
       page.ids.forEach((id) => found.add(id));
       pageToken = page.nextPageToken;
     } while (pageToken);
@@ -573,13 +584,88 @@ async function catchUp(
       })
       .where(eq(emailSyncJobs.id, p.jobId));
     if (latest) {
-      // The optional sync (Phase 4) continues from here: nothing missed.
+      // The next sync continues from here. Advanced only together with
+      // recording what was found, so a crash can't skip anything.
       await tx
         .update(emailConnections)
         .set({ lastHistoryId: latest })
         .where(eq(emailConnections.id, p.connectionId));
     }
   });
+  return { recovered };
+}
+
+/**
+ * One run of the optional sync: what Gmail added since the connection's
+ * checkpoint (Phase 3 saves it at the end of an import), filtered like the
+ * import, recorded, then read. Same pipeline, same rules, no assumed
+ * deliveries (these orders are new).
+ */
+async function runSyncBody(
+  gmail: GmailClient,
+  job: typeof emailSyncJobs.$inferSelect,
+  connection: typeof emailConnections.$inferSelect,
+  key: string,
+  timeLeft: () => boolean,
+): Promise<StepOutcome> {
+  const db = getDb();
+  let recovered = job.errorSummary === "history_recovered";
+  if (job.nextPageToken !== CAUGHT_UP) {
+    if (!connection.lastHistoryId) {
+      // Never imported: start from now (sync never back-fills; that's what
+      // the import is for).
+      const { historyId } = await gmail.profile();
+      await db.transaction(async (tx) => {
+        await tx
+          .update(emailConnections)
+          .set({ lastHistoryId: historyId })
+          .where(eq(emailConnections.id, connection.id));
+        await tx
+          .update(emailSyncJobs)
+          .set({ nextPageToken: CAUGHT_UP })
+          .where(eq(emailSyncJobs.id, job.id));
+      });
+    } else {
+      const since =
+        connection.lastSyncedAt ?? connection.createdAt ?? new Date();
+      ({ recovered } = await catchUp(gmail, {
+        jobId: job.id,
+        userId: job.userId,
+        accountId: connection.providerAccountId,
+        connectionId: connection.id,
+        startHistoryId: connection.lastHistoryId,
+        fallbackSince: new Date(since.getTime() - 86_400_000),
+      }));
+      if (recovered)
+        await db
+          .update(emailSyncJobs)
+          .set({ errorSummary: "history_recovered" })
+          .where(eq(emailSyncJobs.id, job.id));
+    }
+  }
+  if (timeLeft()) await readQueued(job.id, connection.id, key, timeLeft);
+  const counts = await refreshCounts(job.id);
+  if (await hasWork(job.id)) {
+    await release(job.id);
+    return "continue";
+  }
+  await release(job.id, {
+    status: counts.failed > 0 ? "partially_completed" : "completed",
+    completedAt: new Date(),
+  });
+  await db
+    .update(emailConnections)
+    .set({
+      lastSyncedAt: new Date(),
+      // Recovery is reported, never silent.
+      lastSyncStatus: recovered
+        ? "recovered"
+        : counts.failed > 0
+          ? "some_unreadable"
+          : "ok",
+    })
+    .where(eq(emailConnections.id, connection.id));
+  return "done";
 }
 
 async function userTimeZone(userId: string) {
@@ -881,8 +967,8 @@ export async function latestImport(
   };
 }
 
-/** Cron: advance every active import a batch each (time-boxed overall). */
-export async function runActiveImports(
+/** Cron: advance every active import or sync a batch each (time-boxed overall). */
+export async function runActiveJobs(
   budgetMs = CRON_BATCH_BUDGET_MS,
 ): Promise<number> {
   const jobs = await getDb()
@@ -891,12 +977,11 @@ export async function runActiveImports(
     .where(
       and(
         inArray(emailSyncJobs.status, ACTIVE),
-        eq(emailSyncJobs.jobType, "historical"),
         sql`(${emailSyncJobs.leaseUntil} is null or ${emailSyncJobs.leaseUntil} < now())`,
       ),
     )
     .orderBy(asc(emailSyncJobs.createdAt))
-    .limit(5);
+    .limit(10);
   const started = Date.now();
   let ran = 0;
   for (const j of jobs) {

@@ -4,10 +4,12 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { DisconnectGmailButton } from "@/components/settings/disconnect-gmail-button";
 import { GmailImport } from "@/components/settings/gmail-import";
+import { GmailSync } from "@/components/settings/gmail-sync";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getConnection } from "@/lib/email-connections/connections";
 import { importRange, latestImport } from "@/lib/email-connections/import";
+import { syncView } from "@/lib/email-connections/sync";
 import { gmailImportEnabled } from "@/lib/env";
 import { getCurrentUser } from "@/lib/session";
 
@@ -81,9 +83,10 @@ async function Content({
   searchParams: PageProps<"/settings/email">["searchParams"];
 }) {
   const [{ gmail }, user] = await Promise.all([searchParams, getCurrentUser()]);
-  const [connection, lastImport] = await Promise.all([
+  const [connection, lastImport, sync] = await Promise.all([
     getConnection(user.id),
     latestImport(user.id),
+    syncView(user.id),
   ]);
   const range = importRange("6_months", user.timezone);
   const result = typeof gmail === "string" ? RESULT[gmail] : undefined;
@@ -168,6 +171,17 @@ async function Content({
                 Reconnect Gmail to import again.
               </p>
             )}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {connection?.status === "connected" && sync ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>New emails</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-4 text-sm">
+            <GmailSync initial={sync} timeZone={user.timezone} />
           </CardContent>
         </Card>
       ) : null}

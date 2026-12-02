@@ -12,6 +12,12 @@ import {
   startImport,
   type ImportView,
 } from "@/lib/email-connections/import";
+import {
+  setSyncEnabled,
+  startSyncNow,
+  syncView,
+  type SyncView,
+} from "@/lib/email-connections/sync";
 import { getCurrentUser } from "@/lib/session";
 
 export type ConnectionActionResult =
@@ -46,7 +52,7 @@ export async function startImportAction(
       ok: false,
       error:
         res.error === "already_running"
-          ? "An import is already running."
+          ? "Gmail is busy with an import or a check for new emails. Try again in a minute."
           : "Connect Gmail first.",
     };
   }
@@ -83,4 +89,46 @@ export async function cancelImportAction(
   if (!done) return { ok: false, error: "This import already finished." };
   refresh();
   return { ok: true };
+}
+
+/** Settings → Connected email → "Automatically check Gmail…" switch. */
+export async function setSyncAction(
+  enabled: unknown,
+): Promise<ConnectionActionResult> {
+  const user = await getCurrentUser();
+  if (typeof enabled !== "boolean")
+    return { ok: false, error: "Something went wrong." };
+  const res = await setSyncEnabled(user.id, enabled);
+  if (!res.ok) return { ok: false, error: "Connect Gmail first." };
+  refresh();
+  return { ok: true };
+}
+
+/** "Sync now": one check right away, run after the response. */
+export async function syncNowAction(): Promise<
+  { ok: true } | { ok: false; error: string }
+> {
+  const user = await getCurrentUser();
+  const res = await startSyncNow(user.id);
+  if (!res.ok) {
+    return {
+      ok: false,
+      error:
+        res.error === "too_soon"
+          ? "Checked less than a minute ago. Try again shortly."
+          : res.error === "busy"
+            ? "Gmail is busy with an import or a check. Try again in a minute."
+            : "Connect Gmail first.",
+    };
+  }
+  after(() => runImportStep(res.jobId));
+  return { ok: true };
+}
+
+/** Polled while a check runs; keeps it moving like the import page does. */
+export async function syncStatusAction(): Promise<SyncView | null> {
+  const user = await getCurrentUser();
+  const view = await syncView(user.id);
+  if (view?.runningJobId) after(() => runImportStep(view.runningJobId!));
+  return view;
 }

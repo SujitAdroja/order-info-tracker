@@ -729,3 +729,198 @@ test("nothing from a Gmail import reaches the server logs", async ({
   }
   expect(log).not.toMatch(/\b(at|rt)-[0-9a-f]{24}\b/); // OAuth tokens
 });
+
+// ---------------------------------------------------------------------------
+// Phase 4: optional ongoing sync
+// ---------------------------------------------------------------------------
+
+async function addGmail(page: Page, sub: string, message: unknown) {
+  const res = await page.request.post(`${MOCK_GOOGLE_URL}/__gmail/add`, {
+    data: { sub, message },
+  });
+  expect(res.ok()).toBe(true);
+}
+
+test("automatic checking: off by default; on reads new order emails once; off stops it; Check now works", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const email = await signUp(page);
+  const account = gmailAccount();
+  // Already in Gmail before sync is turned on: sync never back-fills.
+  await seedMailbox(page, account.sub, [
+    amazonConfirmation("m-before", amazonId(), 3),
+  ]);
+  await nextConsent(page, { account });
+  await connect(page);
+
+  const sql = db();
+  const orders = async () =>
+    (
+      await sql`select p.external_order_id from purchases p join users u on u.id = p.user_id
+                where u.email = ${email} order by p.created_at`
+    ).map((r) => r.external_order_id);
+  // This user's sync runs (the cron serves every user at once).
+  const syncRuns = async () =>
+    (
+      await sql`select count(*)::int as n from email_sync_jobs j join users u on u.id = j.user_id
+                where u.email = ${email} and j.job_type = 'incremental'`
+    )[0].n as number;
+  // Make the connection due again (the cron checks every 10 minutes).
+  const makeDue = () => sql`
+    update email_connections c set last_synced_at = now() - interval '11 minutes'
+    from users u where u.id = c.user_id and u.email = ${email}`;
+  try {
+    const sw = page.getByTestId("gmail-sync-switch");
+    await expect(sw).not.toBeChecked();
+    await expect(page.getByTestId("gmail-sync-status")).toHaveText(
+      "Not checked yet.",
+    );
+    await axe(page, "sync card");
+
+    // Off: the cron never touches this mailbox.
+    await cronGmail(page);
+    expect(await syncRuns()).toBe(0);
+
+    await sw.check();
+    await expect(page.getByText("KeepTrack will check Gmail")).toBeVisible();
+    // First check: starts from now (no back-fill).
+    await cronGmail(page);
+    expect(await syncRuns()).toBe(1);
+    const [c1] = await sql`
+      select c.sync_enabled, c.last_history_id, c.last_synced_at is not null as checked
+      from email_connections c join users u on u.id = c.user_id
+      where u.email = ${email} and c.disconnected_at is null`;
+    expect(c1).toEqual({
+      sync_enabled: true,
+      last_history_id: "1000",
+      checked: true,
+    });
+    expect(await orders()).toEqual([]);
+
+    // A new order email arrives: the next check reads it, once.
+    const newId = amazonId();
+    await addGmail(page, account.sub, {
+      ...amazonConfirmation("m-new", newId, 0),
+      historyId: 1001,
+    });
+    await makeDue();
+    await cronGmail(page);
+    expect(await orders()).toEqual([newId]);
+    await makeDue();
+    await cronGmail(page);
+    expect(await orders()).toEqual([newId]);
+    await page.reload();
+    await expect(page.getByTestId("gmail-sync-status")).toContainText(
+      /Last checked .*: nothing new\./,
+    );
+
+    // Off: Gmail stays connected, new mail isn't read automatically.
+    await page.getByTestId("gmail-sync-switch").uncheck();
+    await expect(page.getByText("Automatic checking is off")).toBeVisible();
+    const laterId = amazonId();
+    await addGmail(page, account.sub, {
+      ...amazonConfirmation("m-later", laterId, 0),
+      historyId: 1002,
+    });
+    await makeDue();
+    const runsBefore = await syncRuns();
+    await cronGmail(page);
+    expect(await syncRuns()).toBe(runsBefore);
+    expect(await orders()).toEqual([newId]);
+    await expect(page.getByTestId("gmail-status")).toHaveText("Connected");
+
+    // "Check now" works with automatic checking off.
+    await sql`update email_sync_jobs j set created_at = now() - interval '2 minutes'
+              from users u where u.id = j.user_id and u.email = ${email}`;
+    await page.getByRole("button", { name: "Check now" }).click();
+    await expect(page.getByTestId("gmail-sync-status")).toContainText(
+      "1 new order",
+      { timeout: 60_000 },
+    );
+    expect(await orders()).toEqual([newId, laterId]);
+  } finally {
+    await sql.end();
+  }
+});
+
+test("Gmail forgot the checkpoint: the check searches recent days instead and says so", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const email = await signUp(page);
+  const account = gmailAccount();
+  await seedMailbox(page, account.sub, []);
+  await nextConsent(page, { account });
+  await connect(page);
+  await page.getByTestId("gmail-sync-switch").check();
+  await expect(page.getByText("KeepTrack will check Gmail")).toBeVisible();
+
+  const sql = db();
+  try {
+    // A checkpoint Gmail no longer keeps (the mock forgets ids below 500).
+    await sql`
+      update email_connections c set last_history_id = '100',
+        last_synced_at = now() - interval '11 minutes'
+      from users u where u.id = c.user_id and u.email = ${email}`;
+    const orderId = amazonId();
+    await addGmail(page, account.sub, {
+      ...amazonConfirmation("m-recent", orderId, 0),
+      historyId: 1001,
+    });
+    await cronGmail(page);
+    const [c] = await sql`
+      select c.last_sync_status, c.last_history_id from email_connections c
+      join users u on u.id = c.user_id where u.email = ${email}`;
+    // Recovered (reported, never silent), and a fresh checkpoint saved.
+    expect(c).toEqual({
+      last_sync_status: "recovered",
+      last_history_id: "1001",
+    });
+    const rows = await sql`
+      select p.external_order_id from purchases p join users u on u.id = p.user_id
+      where u.email = ${email}`;
+    expect(rows.map((r) => r.external_order_id)).toEqual([orderId]);
+    // Leave it off so later tests' cron calls don't keep checking it.
+    await sql`update email_connections c set sync_enabled = false
+              from users u where u.id = c.user_id and u.email = ${email}`;
+  } finally {
+    await sql.end();
+  }
+  await page.reload();
+  await expect(page.getByTestId("gmail-sync-status")).toContainText(
+    "Gmail had lost track",
+  );
+});
+
+test("disconnecting turns automatic checking off; reconnecting starts with it off", async ({
+  page,
+}) => {
+  const email = await signUp(page);
+  const account = gmailAccount();
+  await nextConsent(page, { account });
+  await connect(page);
+  await page.getByTestId("gmail-sync-switch").check();
+  await expect(page.getByText("KeepTrack will check Gmail")).toBeVisible();
+
+  await page.getByRole("button", { name: "Disconnect Gmail" }).click();
+  await page.getByRole("button", { name: "Disconnect", exact: true }).click();
+  await expect(page.getByTestId("connect-gmail")).toBeVisible();
+  await nextConsent(page, { account });
+  await connect(page);
+  await expect(page.getByTestId("gmail-sync-switch")).not.toBeChecked();
+
+  const sql = db();
+  try {
+    const rows = await sql`
+      select c.sync_enabled, c.disconnected_at is not null as gone
+      from email_connections c join users u on u.id = c.user_id
+      where u.email = ${email} order by c.created_at`;
+    expect(rows).toEqual([
+      { sync_enabled: false, gone: true },
+      { sync_enabled: false, gone: false },
+    ]);
+  } finally {
+    await sql.end();
+  }
+});

@@ -20,6 +20,21 @@ type Status =
   | "off"
   | "on";
 
+/** This device's status, shared with the Settings tabs (the "off" dot). */
+let currentStatus: Status = "checking";
+const listeners = new Set<() => void>();
+export const pushStatusStore = {
+  get: () => currentStatus,
+  subscribe(listener: () => void) {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  },
+  set(status: Status) {
+    currentStatus = status;
+    listeners.forEach((l) => l());
+  },
+};
+
 function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
   const padding = "=".repeat((4 - (base64.length % 4)) % 4);
   const raw = atob((base64 + padding).replace(/-/g, "+").replace(/_/g, "/"));
@@ -49,6 +64,8 @@ export function PushSettings({
 }) {
   const [status, setStatus] = useState<Status>("checking");
   const [pending, startTransition] = useTransition();
+
+  useEffect(() => pushStatusStore.set(status), [status]);
 
   useEffect(() => {
     (async () => {

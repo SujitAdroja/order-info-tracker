@@ -70,7 +70,7 @@ test("connect Gmail, see it in Settings, disconnect: access is revoked, orders s
   const account = gmailAccount();
 
   // Settings offers it as optional; nothing is connected yet.
-  await page.goto("/settings");
+  await page.goto("/settings?tab=email");
   // Hydrated once the push card has checked this device.
   await expect(page.getByTestId("push-settings")).not.toHaveAttribute(
     "data-status",
@@ -110,7 +110,7 @@ test("connect Gmail, see it in Settings, disconnect: access is revoked, orders s
     expect(row.scopes).toContain("gmail.readonly");
 
     // The settings page shows it; the HTML never carries a token.
-    await page.goto("/settings");
+    await page.goto("/settings?tab=email");
     await expect(page.getByTestId("connected-email-card")).toContainText(
       `Gmail connected: ${account.email}`,
     );
@@ -240,7 +240,7 @@ test("deleting the account revokes Gmail and removes the connection", async ({
     await page.request.get(`${MOCK_GOOGLE_URL}/__revoked`)
   ).json();
 
-  await page.goto("/settings");
+  await page.goto("/settings?tab=account");
   await expect(page.getByTestId("push-settings")).not.toHaveAttribute(
     "data-status",
     "checking",

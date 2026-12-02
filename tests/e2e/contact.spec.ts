@@ -8,6 +8,7 @@ test("Add to contacts downloads a vCard of the forwarding address", async ({
   request,
 }) => {
   await signUp(page, "/settings");
+  await page.goto("/settings?tab=email");
   const address = (await page
     .getByTestId("forwarding-address")
     .textContent())!.trim();

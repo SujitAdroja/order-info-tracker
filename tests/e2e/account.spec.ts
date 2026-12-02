@@ -41,8 +41,8 @@ async function postEmail(request: APIRequestContext, payload: unknown) {
   ).json();
 }
 
-async function settingsReady(page: Page) {
-  await page.goto("/settings");
+async function settingsReady(page: Page, tab = "general") {
+  await page.goto(`/settings?tab=${tab}`);
   // Hydrated once the push card has checked this device.
   await expect(page.getByTestId("push-settings")).not.toHaveAttribute(
     "data-status",
@@ -130,7 +130,7 @@ test("full journey: email → purchase → returned → export → delete leaves
     expect(strFromU8(files["email_history.csv"])).toContain("amazon.in");
 
     // Delete account (must type the email).
-    await settingsReady(page);
+    await settingsReady(page, "account");
     await page.getByRole("button", { name: "Delete my account" }).click();
     const confirm = page.getByRole("button", { name: "Delete account" });
     await expect(confirm).toBeDisabled();
@@ -185,7 +185,7 @@ test("new forwarding address: old one keeps working during the grace period", as
 }) => {
   await signUp(page);
   const oldAddress = await forwardingAddress(page);
-  await settingsReady(page);
+  await settingsReady(page, "email");
 
   await page.getByRole("button", { name: "Get a new address" }).click();
   await page.getByRole("button", { name: "Get new address" }).click();
@@ -304,7 +304,7 @@ test("Settings renders the same on server and browser (no hydration errors)", as
   } finally {
     await sql.end();
   }
-  await settingsReady(page);
+  await settingsReady(page, "notifications");
   await expect(page.getByLabel("Timezone")).toHaveValue("Asia/Kolkata");
   await expect(
     page.getByLabel("Send reminders at").locator("option:checked"),

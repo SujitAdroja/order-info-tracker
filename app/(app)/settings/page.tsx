@@ -11,6 +11,7 @@ import { LogoutButton } from "@/components/settings/logout-button";
 import { RegenerateAddressButton } from "@/components/settings/regenerate-address-button";
 import { YourData } from "@/components/settings/your-data";
 import { ReminderSettingsForm } from "@/components/settings/reminder-settings-form";
+import { SettingsTabs } from "@/components/settings/settings-tabs";
 import { ThemeSwitch } from "@/components/theme-switch";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -37,17 +38,22 @@ function timeZoneOptions(current: string): string[] {
 export default function SettingsPage() {
   return (
     <div className="grid gap-6">
-      <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
+      <div className="flex items-start justify-between gap-4">
+        <div className="grid gap-1">
+          <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
+          <p className="text-sm text-muted-foreground">
+            Manage how KeepTrack imports your orders, reminds you, and handles
+            your data.
+          </p>
+        </div>
+        <LogoutButton className="shrink-0" />
+      </div>
       <Suspense
         fallback={
-          <>
+          <div aria-busy="true" className="grid gap-6">
+            <div className="h-11 border-b" />
             <ForwardingAddressSkeleton />
-            <Card aria-busy="true">
-              <CardHeader>
-                <CardTitle>Account</CardTitle>
-              </CardHeader>
-            </Card>
-          </>
+          </div>
         }
       >
         <SettingsContent />
@@ -61,57 +67,8 @@ async function SettingsContent() {
   const address = await ensureForwardingAddress(user.id);
   const gmail = gmailImportEnabled() ? await getConnection(user.id) : null;
 
-  return (
+  const general = (
     <>
-      <ForwardingAddressCard
-        address={address}
-        footer={<RegenerateAddressButton />}
-      />
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Account</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <dl className="grid gap-3 text-sm sm:grid-cols-[10rem_1fr]">
-            <dt className="text-muted-foreground">Email</dt>
-            <dd data-testid="account-email" className="break-all">
-              {user.email}
-            </dd>
-            <dt className="text-muted-foreground">Timezone</dt>
-            <dd data-testid="account-timezone">{user.timezone}</dd>
-            <dt className="text-muted-foreground">Currency</dt>
-            <dd>{user.defaultCurrency}</dd>
-          </dl>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Notifications</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <PushSettings vapidPublicKey={env().VAPID_PUBLIC_KEY ?? null} />
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Reminders &amp; preferences</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <ReminderSettingsForm
-            zones={timeZoneOptions(user.timezone)}
-            initial={{
-              reminderHour: user.reminderHour,
-              timezone: user.timezone,
-              emailRemindersEnabled: user.emailRemindersEnabled,
-              defaultCurrency: user.defaultCurrency,
-            }}
-          />
-        </CardContent>
-      </Card>
-
       <Card>
         <CardHeader>
           <CardTitle>Appearance</CardTitle>
@@ -135,27 +92,15 @@ async function SettingsContent() {
           <InstallPrompt />
         </CardContent>
       </Card>
+    </>
+  );
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Gmail auto-forward</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-3 text-sm">
-          <p className="text-muted-foreground">
-            Let Gmail forward order emails automatically, using a filter you
-            control. This way KeepTrack never gets access to your inbox.
-          </p>
-          <Link
-            href="/onboarding"
-            className={buttonVariants({
-              variant: "outline",
-              className: "justify-self-start",
-            })}
-          >
-            Set up or check Gmail forwarding
-          </Link>
-        </CardContent>
-      </Card>
+  const email = (
+    <>
+      <ForwardingAddressCard
+        address={address}
+        footer={<RegenerateAddressButton />}
+      />
 
       {gmailImportEnabled() ? (
         <Card data-testid="connected-email-card">
@@ -183,6 +128,27 @@ async function SettingsContent() {
         </Card>
       ) : null}
 
+      <Card>
+        <CardHeader>
+          <CardTitle>Gmail auto-forward</CardTitle>
+        </CardHeader>
+        <CardContent className="grid gap-3 text-sm">
+          <p className="text-muted-foreground">
+            Let Gmail forward order emails automatically, using a filter you
+            control. This way KeepTrack never gets access to your inbox.
+          </p>
+          <Link
+            href="/onboarding"
+            className={buttonVariants({
+              variant: "outline",
+              className: "justify-self-start",
+            })}
+          >
+            Set up or check Gmail forwarding
+          </Link>
+        </CardContent>
+      </Card>
+
       {process.env.NODE_ENV !== "production" && (
         <Card>
           <CardHeader>
@@ -205,6 +171,58 @@ async function SettingsContent() {
           </CardContent>
         </Card>
       )}
+    </>
+  );
+
+  const notifications = (
+    <>
+      <Card>
+        <CardHeader>
+          <CardTitle>Notifications</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <PushSettings vapidPublicKey={env().VAPID_PUBLIC_KEY ?? null} />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Reminders &amp; preferences</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ReminderSettingsForm
+            zones={timeZoneOptions(user.timezone)}
+            initial={{
+              reminderHour: user.reminderHour,
+              timezone: user.timezone,
+              emailRemindersEnabled: user.emailRemindersEnabled,
+              defaultCurrency: user.defaultCurrency,
+            }}
+          />
+        </CardContent>
+      </Card>
+    </>
+  );
+
+  const account = (
+    <>
+      <Card>
+        <CardHeader>
+          <CardTitle>Account</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <dl className="grid gap-3 text-sm sm:grid-cols-[10rem_1fr]">
+            <dt className="text-muted-foreground">Email</dt>
+            <dd data-testid="account-email" className="break-all">
+              {user.email}
+            </dd>
+            <dt className="text-muted-foreground">Timezone</dt>
+            <dd data-testid="account-timezone">{user.timezone}</dd>
+            <dt className="text-muted-foreground">Currency</dt>
+            <dd>{user.defaultCurrency}</dd>
+          </dl>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>
@@ -214,8 +232,8 @@ async function SettingsContent() {
           <YourData email={user.email} />
         </CardContent>
       </Card>
-
-      <LogoutButton />
     </>
   );
+
+  return <SettingsTabs panels={{ general, email, notifications, account }} />;
 }

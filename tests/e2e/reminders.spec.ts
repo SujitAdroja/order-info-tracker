@@ -304,7 +304,7 @@ test("settings: reminder hour change reschedules (EC-DATE-08); notification and 
   // Headless Chromium may report notifications as blocked even when granted;
   // either way the card must explain the state (EC-PUSH-02: never re-prompt).
   await context.grantPermissions(["notifications"]);
-  await page.goto("/settings");
+  await page.goto("/settings?tab=notifications");
   const push = page.getByTestId("push-settings");
   await expect(push).toHaveAttribute("data-status", /^(off|denied)$/);
   if ((await push.getAttribute("data-status")) === "off") {
@@ -317,7 +317,9 @@ test("settings: reminder hour change reschedules (EC-DATE-08); notification and 
       page.getByRole("button", { name: "Turn on notifications" }),
     ).toHaveCount(0);
   }
+  await page.getByTestId("settings-tab-general").click();
   await expect(page.getByTestId("install-prompt")).toBeVisible();
+  await page.getByTestId("settings-tab-notifications").click();
 
   await page.getByLabel("Send reminders at").selectOption("18");
   await page.getByRole("button", { name: "Save" }).click();

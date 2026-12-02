@@ -30,7 +30,7 @@ export const viewport: Viewport = {
   // can't reach this tag before the page loads).
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#14665a" },
-    { media: "(prefers-color-scheme: dark)", color: "#0e1719" },
+    { media: "(prefers-color-scheme: dark)", color: "#0a0a0a" },
   ],
 };
 

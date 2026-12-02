@@ -597,4 +597,8 @@ Tests: `tests/unit/key-rotation.test.ts` (5); unit 374/374; full browser suite (
 
 Docs moved to `docs/` (owner's request); `README.md` and `AGENTS.md` stay in the root, and the README links every doc.
 
+## Dark theme: standard black and grey in the app (2026-12-02, local; not committed)
+
+The owner didn't like the green-tinted dark theme in the app. The app's dark palette is now the standard neutral one (near-black background, grey cards, white buttons, grey borders); status colours keep their hues. The public pages (landing, privacy, terms) keep the original blue-teal dark look through a wrapper (`app/(marketing)/layout.tsx` + `.dark .brand-theme` in `app/globals.css`), with a matching browser-bar colour. Also: the landing FAQ section got its missing top spacing below the install band.
+
 ## Next: Phase 7 — Launch

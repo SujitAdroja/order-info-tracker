@@ -122,7 +122,7 @@ Last updated: 2 Dec 2026 (production: `6b517f4`; this update ships with the encr
 
 ### App, offline and access
 
-- [x] Light and dark themes: Light / Dark / System (follows the phone or computer), at the top right on desktop and under Settings → Appearance on phones; the choice is saved on the device with no flash on load
+- [x] Light and dark themes: Light / Dark / System (follows the phone or computer), at the top right on desktop and under Settings → Appearance on phones; the choice is saved on the device with no flash on load. Dark mode is standard black and grey in the app; the public pages (landing, privacy, terms) keep their blue-teal dark look
 
 - [x] Installable app (Android and iPhone), icons, update prompt, shortcuts
 - [x] Works offline: saved dashboard, offline banner, changes paused until back online

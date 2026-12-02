@@ -429,7 +429,7 @@ export default function LandingPage({ searchParams }: PageProps<"/">) {
         <section
           id="faq"
           aria-labelledby="faq-title"
-          className="mx-auto w-full max-w-3xl scroll-mt-6 px-5 pb-16 md:pb-24"
+          className="mx-auto w-full max-w-3xl scroll-mt-6 px-5 py-16 md:py-24"
         >
           <h2
             id="faq-title"

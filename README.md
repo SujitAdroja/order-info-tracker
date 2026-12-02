@@ -4,6 +4,7 @@ A warranty and returns tracker (PWA). Users forward the order emails they choose
 
 Documentation lives in [docs/](docs/):
 
+- Project context (start here): [docs/PROJECT_CONTEXT.md](docs/PROJECT_CONTEXT.md)
 - Build spec: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)
 - Status: [docs/PROGRESS.md](docs/PROGRESS.md)
 - Feature checklist: [docs/FEATURES.md](docs/FEATURES.md)

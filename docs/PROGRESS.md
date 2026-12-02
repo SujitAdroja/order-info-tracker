@@ -583,4 +583,18 @@ Phase 3 is live (`75aea5c`).
 
 Tests: `tests/e2e/connected-email.spec.ts` now 13 (3 for sync). Ran the Gmail and accessibility specs only (no shared code changed, per the owner's test-scope rule).
 
+## Connected Email Import (Gmail): Phase 5, operations ✅ (2026-12-02, local; not committed)
+
+Privacy policy, terms and landing wording are live (`6b517f4`).
+
+| Item                                                                                                                                       | Where                                                                                                                                |
+| ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Reading with the current or previous key during a key change (`DATA_ENCRYPTION_KEY_PREVIOUS`, optional)                                    | `lib/crypto.ts` (`decryptAny`, `reencrypt`), `lib/env.ts` (`decryptionKeys`), readers in `process.ts`, `review.ts`, `connections.ts` |
+| Re-encryption script: dry run by default, counts only, skips values already on the new key, refuses identical or malformed keys            | `scripts/rotate-encryption-key.ts`, `lib/key-rotation.ts`                                                                            |
+| Operations notes: cron jobs, stuck imports and checks, safe SQL, nudging/stopping a job, changing the key, checking Gmail revocation, logs | `OPERATIONS.md`                                                                                                                      |
+
+Tests: `tests/unit/key-rotation.test.ts` (5); unit 374/374; full browser suite (the email pipeline's readers changed): 86 passed, 0 failed, 50 skipped.
+
+Docs moved to `docs/` (owner's request); `README.md` and `AGENTS.md` stay in the root, and the README links every doc.
+
 ## Next: Phase 7 — Launch

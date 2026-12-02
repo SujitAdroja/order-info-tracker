@@ -47,6 +47,40 @@ export function decrypt(payload: Buffer, base64Key: string): Buffer {
   return Buffer.concat([decipher.update(data), decipher.final()]);
 }
 
+/**
+ * Decrypts with the first key that works: the current key, then the
+ * previous one while a key change is under way (see docs/OPERATIONS.md).
+ */
+export function decryptAny(payload: Buffer, keys: readonly string[]): Buffer {
+  let last: unknown = new Error("encryption_not_configured");
+  for (const k of keys) {
+    try {
+      return decrypt(payload, k);
+    } catch (e) {
+      last = e;
+    }
+  }
+  throw last;
+}
+
+/**
+ * Key change: re-encrypts a value with `current` if it was encrypted with
+ * `previous`. Returns null when nothing needs doing (already current), and
+ * throws if neither key opens it.
+ */
+export function reencrypt(
+  payload: Buffer,
+  current: string,
+  previous: string,
+): Buffer | null {
+  try {
+    decrypt(payload, current);
+    return null;
+  } catch {
+    return encrypt(decrypt(payload, previous), current);
+  }
+}
+
 export function sha256Hex(value: string | Buffer): string {
   return createHash("sha256").update(value).digest("hex");
 }

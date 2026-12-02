@@ -3,8 +3,8 @@ import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { inboundEmails, users, type EmailReviewReason } from "@/lib/db/schema";
 import { addDaysISO, todayInTimeZone, type ISODate } from "@/lib/dates";
-import { decrypt, encrypt } from "@/lib/crypto";
-import { env, llmEnabled } from "@/lib/env";
+import { decryptAny, encrypt } from "@/lib/crypto";
+import { decryptionKeys, env, llmEnabled } from "@/lib/env";
 import { classifyEmail, isOutForDelivery } from "@/lib/ingest/classify";
 import { genericExtract } from "@/lib/ingest/generic-extract";
 import {
@@ -85,11 +85,15 @@ export type ReviewData = {
 /** Reads an email's saved review data (null if none or unreadable). */
 export function readReviewData(
   payload: Buffer | null,
-  key: string,
+  keys: string | readonly string[],
 ): ReviewData | null {
   if (!payload) return null;
   try {
-    return JSON.parse(decrypt(payload, key).toString("utf8")) as ReviewData;
+    return JSON.parse(
+      decryptAny(payload, typeof keys === "string" ? [keys] : keys).toString(
+        "utf8",
+      ),
+    ) as ReviewData;
   } catch {
     return null;
   }
@@ -253,7 +257,8 @@ export async function processInboundEmail(
     if (!e.DATA_ENCRYPTION_KEY)
       throw new RetryableError("encryption_not_configured");
     const stored: unknown = JSON.parse(
-      decrypt(row.rawEncrypted, e.DATA_ENCRYPTION_KEY).toString("utf8"),
+      // The previous key too, while a key change is under way.
+      decryptAny(row.rawEncrypted, decryptionKeys()).toString("utf8"),
     );
     let raw: RawEmail;
     if (isResendRef(stored)) {

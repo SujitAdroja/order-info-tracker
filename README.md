@@ -1,9 +1,14 @@
 # KeepTrack
 
-A warranty and returns tracker (PWA). Users forward the order emails they choose, and KeepTrack works out return deadlines and warranty end dates and sends reminders. It never accesses anyone's inbox.
+A warranty and returns tracker (PWA). Users forward the order emails they choose, and KeepTrack works out return deadlines and warranty end dates and sends reminders. It never accesses anyone's inbox unless they choose to connect Gmail (optional, read-only).
 
-- Build spec: [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md)
-- Status: [PROGRESS.md](PROGRESS.md)
+Documentation lives in [docs/](docs/):
+
+- Build spec: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)
+- Status: [docs/PROGRESS.md](docs/PROGRESS.md)
+- Feature checklist: [docs/FEATURES.md](docs/FEATURES.md)
+- Gmail import plan: [docs/CONNECTED_EMAIL_PLAN.md](docs/CONNECTED_EMAIL_PLAN.md)
+- Operations (cron jobs, stuck imports, key changes): [docs/OPERATIONS.md](docs/OPERATIONS.md)
 
 ## Local setup
 

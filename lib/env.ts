@@ -105,6 +105,17 @@ export const envSchema = z
 
     // Cron + errors
     CRON_SECRET: optionalString,
+    // Only during a key change: the old key, so data not yet re-encrypted
+    // stays readable (docs/OPERATIONS.md → "Changing the encryption key").
+    DATA_ENCRYPTION_KEY_PREVIOUS: optionalString.pipe(
+      z
+        .string()
+        .refine(
+          (v) => Buffer.from(v, "base64").length === 32,
+          "DATA_ENCRYPTION_KEY_PREVIOUS must be 32 bytes, base64-encoded",
+        )
+        .optional(),
+    ),
     SENTRY_DSN: optionalString,
     // Shown on the Privacy/Terms pages (set before inviting other people).
     CONTACT_EMAIL: optionalString.pipe(z.email().optional()),
@@ -204,6 +215,14 @@ export function env(): Env {
  */
 export function llmEnabled(): boolean {
   return Boolean(env().ANTHROPIC_API_KEY);
+}
+
+/** Keys that can open stored data: current first, then the previous one. */
+export function decryptionKeys(): string[] {
+  const e = env();
+  return [e.DATA_ENCRYPTION_KEY, e.DATA_ENCRYPTION_KEY_PREVIOUS].filter(
+    (k): k is string => Boolean(k),
+  );
 }
 
 export function googleAuthEnabled(): boolean {

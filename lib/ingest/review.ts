@@ -7,7 +7,7 @@ import {
   type EmailReviewReason,
 } from "@/lib/db/schema";
 import { todayInTimeZone, type ISODate } from "@/lib/dates";
-import { env } from "@/lib/env";
+import { decryptionKeys, env } from "@/lib/env";
 import { readReviewData, type ReviewData } from "@/lib/ingest/process";
 import { applyOrder } from "@/lib/ingest/upsert";
 import type { FieldErrors, PurchaseInput } from "@/lib/purchases/input";
@@ -92,7 +92,7 @@ export async function listReviewEmails(
   const emails = rows.map((r) => ({
     ...r,
     reason: r.reason ?? ("critical_extraction_failure" as const),
-    data: k ? readReviewData(r.reviewData, k) : null,
+    data: k ? readReviewData(r.reviewData, decryptionKeys()) : null,
   }));
 
   // Candidates: the ambiguous shortlist, or recent orders from the same store.
@@ -175,7 +175,10 @@ export async function getReviewEmail(
   });
   if (!row) return null;
   const k = key();
-  return { id: row.id, data: k ? readReviewData(row.reviewData, k) : null };
+  return {
+    id: row.id,
+    data: k ? readReviewData(row.reviewData, decryptionKeys()) : null,
+  };
 }
 
 /** Done with Review: link the purchase (if any) and drop the saved data. */

@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { audit } from "@/lib/audit";
-import { decrypt, encrypt } from "@/lib/crypto";
+import { decryptAny, encrypt } from "@/lib/crypto";
 import { getDb } from "@/lib/db";
 import {
   emailConnections,
@@ -9,7 +9,7 @@ import {
   inboundEmails,
   type EmailConnectionStatus,
 } from "@/lib/db/schema";
-import { env, gmailImportEnabled } from "@/lib/env";
+import { decryptionKeys, env, gmailImportEnabled } from "@/lib/env";
 import {
   GoogleOAuthError,
   refreshAccessToken,
@@ -177,12 +177,14 @@ export async function accessTokenFor(
     c.tokenExpiresAt &&
     c.tokenExpiresAt.getTime() - now > 60_000
   ) {
-    return decrypt(c.encryptedAccessToken, k).toString("utf8");
+    return decryptAny(c.encryptedAccessToken, decryptionKeys()).toString(
+      "utf8",
+    );
   }
   try {
     const fresh = await refreshAccessToken(
       oauthConfig(),
-      decrypt(c.encryptedRefreshToken, k).toString("utf8"),
+      decryptAny(c.encryptedRefreshToken, decryptionKeys()).toString("utf8"),
       deps.fetch,
       now,
     );
@@ -331,7 +333,7 @@ async function revokeSealed(
   const sealed = c.encryptedRefreshToken ?? c.encryptedAccessToken;
   if (!sealed || !gmailImportEnabled()) return false;
   try {
-    const token = decrypt(sealed, key()).toString("utf8");
+    const token = decryptAny(sealed, decryptionKeys()).toString("utf8");
     return await revokeToken(oauthConfig(), token, fetchImpl);
   } catch {
     return false;

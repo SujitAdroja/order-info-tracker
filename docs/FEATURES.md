@@ -1,7 +1,7 @@
 # KeepTrack — feature checklist
 
 What KeepTrack does today, what still needs checking on real devices, and what we could build next.
-Last updated: 1 Dec 2026 (production: `f608938`).
+Last updated: 2 Dec 2026 (production: `6b517f4`; this update ships with the encryption-key work).
 
 **Legend:** `[x]` built and live · `[ ]` not built yet · _needs checking_ = built and tested, not yet tried on a real device or account.
 
@@ -137,7 +137,7 @@ Last updated: 1 Dec 2026 (production: `f608938`).
 
 ### Quality
 
-- [x] 328 unit tests and 64 browser tests (phone and desktop), run before every release
+- [x] 374 unit tests and 86 browser tests (phone and desktop); the full browser suite runs for shared-code changes and feature milestones, the feature's own tests otherwise
 - [x] Every commit, push and production change only with your approval
 
 ---
@@ -166,13 +166,15 @@ Last updated: 1 Dec 2026 (production: `f608938`).
 - [ ] Monitoring: how many emails are read fully, how many go to Review, reminder delivery rate, AI cost per day
 - [ ] Landing page waitlist / sign-up flow
 
-### Connected Email Import (Gmail), in progress: see `CONNECTED_EMAIL_PLAN.md`
+### Connected Email Import (Gmail): see `CONNECTED_EMAIL_PLAN.md`
 
-- [x] Connect one Gmail account (Google OAuth, read-only, optional, disconnect any time); built, live on your local setup
-- [x] Import past orders: last 6 months or all history, only after you confirm; progress, cancel and summary (built locally, not pushed yet)
+- [x] Connect one Gmail account (Google OAuth, read-only, optional, disconnect any time); live
+- [x] Import past orders: last 6 months or all history, only after you confirm; progress, cancel and summary; live, catches emails that arrive mid-import, resumes after interruptions
 - [x] Imported emails go through the same reading, matching and Review as forwarded ones, oldest first, with no duplicates; old orders with no delivery email count as delivered
-- [x] Optional ongoing sync for new order emails (off by default; "Check now"); built locally, needs the cron-job.org job to run automatically
-- [ ] Before others can use it: Google verification and security assessment for the Gmail permission
+- [x] Optional ongoing sync for new order emails (off by default; "Check now"); live, needs the cron-job.org job to run automatically
+- [x] Privacy policy, terms and landing page updated for optional Gmail (incl. Google's Limited Use statement)
+- [x] Operations notes and encryption-key changes (`OPERATIONS.md`)
+- [ ] Before others can use it: a contact email, an own domain, Google verification and the CASA security assessment
 
 ### Reading more emails better
 

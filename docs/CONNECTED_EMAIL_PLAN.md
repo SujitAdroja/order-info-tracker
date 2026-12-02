@@ -226,10 +226,10 @@ Owner decisions (1 Dec 2026): imported orders older than 30 days with no deliver
 - [ ] A contact email (`CONTACT_EMAIL`) for the policy and for Google's verification form
 - [ ] 🔒 Before Google verification: a home page and privacy policy on a domain you own (Google checks domain ownership), app logo, and a demo video of the Gmail permission in use
 - [ ] 🔒 Google OAuth verification; restricted-scope compliance; CASA security assessment
-- [ ] Encryption key management checked (token re-encryption plan if the key rotates)
+- [x] Encryption key changes: the app reads with `DATA_ENCRYPTION_KEY` or `DATA_ENCRYPTION_KEY_PREVIOUS` during a change; `scripts/rotate-encryption-key.ts` re-encrypts Gmail keys, waiting emails and Review data (dry run by default, counts only, safe to rerun); steps in `docs/OPERATIONS.md` §3; unit-tested, dry-run locally, full browser suite passed (86 / 0 failed)
 - [ ] Production callback URL and env vars verified
-- [ ] Background job failures visible (status + safe error codes); recovery steps written down
-- [ ] Account deletion + token revocation verified on production
+- [x] Background job failures visible (import summary, sync status, safe error codes); recovery steps written down in `docs/OPERATIONS.md` §1–2 (cron jobs, stuck imports, job queries without content, nudging and stopping a job)
+- [ ] Account deletion + token revocation verified on production: covered by an automated test; on production, the owner can check the same revoke via Disconnect (`docs/OPERATIONS.md` §4). Deleting a second account on production needs sign-in emails to other addresses (own domain)
 - [ ] Full end-to-end regression on production
 
 ## 8. Regression plan (run after every phase)

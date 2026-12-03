@@ -1,6 +1,6 @@
 # KeepTrack — project context
 
-This file brings another assistant (e.g. ChatGPT) or a new coding session up to speed on KeepTrack, so it can help think through the next features. It describes the product, the decisions already made, how the system works today, its known limits and the open questions. It is committed to the repository so it's the same on every device the owner works from; keep it free of private details (keys, email addresses, forwarding addresses, real order numbers). State as of 2 Dec 2026.
+This file brings another assistant (e.g. ChatGPT) or a new coding session up to speed on KeepTrack, so it can help think through the next features. It describes the product, the decisions already made, how the system works today, its known limits and the open questions. It is committed to the repository so it's the same on every device the owner works from; keep it free of private details (keys, email addresses, forwarding addresses, real order numbers). State as of 3 Dec 2026.
 
 ---
 
@@ -48,7 +48,7 @@ KeepTrack is a web app (installable PWA) for people in India who shop online. It
 - **Email:** Resend (inbound webhooks signed with Svix; outbound magic links and reminder fallbacks). A Postmark inbound format is also supported.
 - **Reading:** html-to-text, unpdf (PDF text), tesseract.js (on-device OCR for screenshots), heic-convert, Anthropic SDK (off).
 - **Notifications:** Web Push (VAPID, via `web-push` for encryption), service worker with notification action buttons.
-- **Tests:** Vitest (374 unit tests), Playwright (150 browser tests across phone and desktop, some desktop- or phone-only, including axe accessibility checks in light and dark, and a Google/Gmail mock). The full browser suite runs for shared-code changes and feature milestones; otherwise the feature's own specs + accessibility.
+- **Tests:** Vitest (379 unit tests), Playwright (152 browser tests across phone and desktop, some desktop- or phone-only, including axe accessibility checks in light and dark, and a Google/Gmail mock). The full browser suite runs for shared-code changes and feature milestones; otherwise the feature's own specs + accessibility.
 
 ---
 
@@ -73,6 +73,8 @@ Web app (server components + server actions) ── lib/purchases/service.ts (al
 Reminders: lib/reminders/schedule.ts (plan) → reminders table → /api/cron/reminders (send, every 15 min)
 Daily /api/cron/cleanup: purge raw emails > 24 h, expire Review data > 30 days, recompute open purchases
 ```
+
+The system design concepts used (queues, leases, idempotency, checkpoints, encryption, etc.) are listed in `docs/SYSTEM_DESIGN.md`.
 
 Pure logic lives in small, heavily tested modules: `lib/deadlines/compute.ts` (return windows), `lib/purchases/journey.ts` (item state machine), `lib/ingest/merge.ts` (email merge rules), `lib/ingest/generic-extract.ts` (reading), `lib/reminders/schedule.ts`.
 
@@ -146,6 +148,8 @@ Pure logic lives in small, heavily tested modules: `lib/deadlines/compute.ts` (r
   - "Get your orders in without typing" (`#setup`) with in-page tabs (no URL change): Connect Gmail / Gmail filter / Other email apps.
   - Content checked against the code: return reminders are 3 days, 1 day and the last day (`RETURN_OFFSETS`), not 7/3/1; refund follow-up step and a Connect Gmail card added; more FAQ answers.
 - **SEO:** `lib/site.ts` (name, title, description, `siteUrl()` from `AUTH_URL`, so an own domain needs no code change); metadataBase + Open Graph/Twitter in the root layout; canonical links; `app/robots.ts`; `app/sitemap.ts`; share image `app/opengraph-image.tsx` (next/og); JSON-LD (WebApplication + FAQPage) on the landing page; the signed-in app is noindex.
+
+**Dashboard search (3 Dec 2026):** a search box above the dashboard lists finds purchases by store, any item name or order number (order numbers also match without dashes or spaces). Every word must match, in any order; case and accents are ignored. Results come from every list (on the way, delivered, returns, history), grouped under the list they're in. The query lives in `?q=` (survives refresh and back); it updates as you type, `/` focuses the box, Escape clears it. Matching is in memory over the dashboard's purchases (up to 500, newest first): `lib/purchases/search.ts`, box in `components/purchases/dashboard-search.tsx`. Review emails are not searched.
 - **Dark theme:** the app uses neutral black and grey; public pages keep the blue-teal look.
 - Connect Gmail only works for Google test users until Google verification is done.
 

@@ -925,6 +925,10 @@ export type PurchaseSummary = {
   id: string;
   title: string;
   storeName: string;
+  /** The store's order number, when known (searchable). */
+  externalOrderId: string | null;
+  /** Every item's name (searchable; `title` shows only the first). */
+  itemNames: string[];
   currency: string | null;
   totalAmount: string | null;
   orderDate: ISODate;
@@ -960,6 +964,7 @@ export async function listPurchaseSummaries(
     columns: {
       id: true,
       storeName: true,
+      externalOrderId: true,
       currency: true,
       totalAmount: true,
       orderDate: true,
@@ -1017,6 +1022,7 @@ export async function listPurchaseSummaries(
     return {
       ...p,
       title,
+      itemNames: items.map((i) => i.name),
       latestWarrantyEnd,
       returnsInProgress: underWay.length,
       refundPending: refunds.reduce((a, b) => a + b, 0),

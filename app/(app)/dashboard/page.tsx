@@ -6,19 +6,24 @@ import {
   ForwardingAddressCard,
   ForwardingAddressSkeleton,
 } from "@/components/forwarding-address-card";
+import { DashboardSearch } from "@/components/purchases/dashboard-search";
 import { PurchaseCard } from "@/components/purchases/purchase-card";
 import { ShareTip } from "@/components/shares/share-tip";
 import { UnsavedSharesBanner } from "@/components/shares/unsaved-shares-banner";
 import { buttonVariants } from "@/components/ui/button";
-import { todayInTimeZone } from "@/lib/dates";
+import { todayInTimeZone, type ISODate } from "@/lib/dates";
 import {
   DASHBOARD_TAB_LABELS,
   DASHBOARD_TABS,
   bucketPurchases,
 } from "@/lib/purchases/buckets";
+import { searchPurchases, searchTerms } from "@/lib/purchases/search";
 import { listReviewEmails } from "@/lib/ingest/review";
 import { ReviewList } from "@/components/review/review-list";
-import { listPurchaseSummaries } from "@/lib/purchases/service";
+import {
+  listPurchaseSummaries,
+  type PurchaseSummary,
+} from "@/lib/purchases/service";
 import { getCurrentUser } from "@/lib/session";
 import { ensureForwardingAddress } from "@/lib/users";
 import { formatMoney } from "@/lib/format";
@@ -72,7 +77,7 @@ async function DashboardContent({
 }: {
   searchParams: PageProps<"/dashboard">["searchParams"];
 }) {
-  const [{ tab: rawTab, deleted }, user] = await Promise.all([
+  const [{ tab: rawTab, deleted, q: rawQuery }, user] = await Promise.all([
     searchParams,
     getCurrentUser(),
   ]);
@@ -114,6 +119,20 @@ async function DashboardContent({
     );
   }
 
+  const query = typeof rawQuery === "string" ? rawQuery : "";
+  if (searchTerms(query).length > 0) {
+    return (
+      <>
+        <DashboardSearch />
+        <SearchResults
+          query={query.trim()}
+          purchases={searchPurchases(purchases, query)}
+          today={today}
+        />
+      </>
+    );
+  }
+
   const buckets = bucketPurchases(purchases, today);
   const count = (t: Tab) =>
     t === "review" ? reviewEmails.length : buckets[t].length;
@@ -129,6 +148,7 @@ async function DashboardContent({
   return (
     <>
       {deleted ? <DeletedNotice /> : null}
+      {purchases.length ? <DashboardSearch /> : null}
       <nav aria-label="Purchase lists" className="-mx-5 overflow-x-auto px-5">
         <ul className="flex gap-1 border-b">
           {TABS.map((t) => (
@@ -198,6 +218,65 @@ async function DashboardContent({
         </p>
       )}
     </>
+  );
+}
+
+/** Matches from every list, grouped under the list they're in. */
+function SearchResults({
+  query,
+  purchases,
+  today,
+}: {
+  query: string;
+  purchases: PurchaseSummary[];
+  today: ISODate;
+}) {
+  const buckets = bucketPurchases(purchases, today);
+  const groups = DASHBOARD_TABS.filter((t) => buckets[t].length > 0);
+  return (
+    <section aria-labelledby="search-summary" className="grid gap-6">
+      <p
+        id="search-summary"
+        role="status"
+        data-testid="search-summary"
+        className="text-sm text-muted-foreground"
+      >
+        {purchases.length === 0 ? (
+          <>No orders match &ldquo;{query}&rdquo;.</>
+        ) : (
+          <>
+            {purchases.length === 1
+              ? "1 order matches"
+              : `${purchases.length} orders match`}{" "}
+            &ldquo;{query}&rdquo;.
+          </>
+        )}
+      </p>
+      {purchases.length === 0 ? (
+        <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
+          Try the store name, part of an item name, or the order number.
+        </p>
+      ) : (
+        groups.map((t) => (
+          <div key={t} className="grid gap-3">
+            <h2 className="flex items-center gap-1.5 text-sm font-medium">
+              {DASHBOARD_TAB_LABELS[t]}
+              <span className="rounded-full bg-muted px-1.5 text-xs tabular-nums">
+                {buckets[t].length}
+              </span>
+            </h2>
+            <ul
+              className="grid gap-3"
+              aria-label={`${DASHBOARD_TAB_LABELS[t]}: matches`}
+            >
+              {buckets[t].map((p) => (
+                <PurchaseCard key={p.id} purchase={p} today={today} tab={t} />
+              ))}
+            </ul>
+          </div>
+        ))
+      )}
+    </section>
   );
 }
 

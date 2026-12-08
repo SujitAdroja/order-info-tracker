@@ -10,6 +10,7 @@ import { routeUnderstanding } from "@/lib/ingest/ai/route";
 import type { EmailAIProvider } from "@/lib/ingest/ai/types";
 import { understandEmail } from "@/lib/ingest/ai/understand-email";
 import { classifyEmail, isOutForDelivery } from "@/lib/ingest/classify";
+import { isNotTrackedSender } from "@/lib/ingest/not-tracked";
 import { findOrderNumber, genericExtract } from "@/lib/ingest/generic-extract";
 import {
   extractGmailConfirmation,
@@ -418,6 +419,19 @@ export async function processInboundEmail(
     const currencyFallback =
       (store?.country && COUNTRY_CURRENCY[store.country]) ||
       user.defaultCurrency;
+
+    // Tickets, travel, rides, food delivery, newsletters: never product
+    // orders. Ignored before the rules or the AI can mistake them for one.
+    if (isNotTrackedSender(original.fromDomain)) {
+      if (forwardedByHand) await notifyNotAnOrder(user.id); // EC-ING-10
+      await finish(id, {
+        status: "ignored",
+        emailType: "other",
+        errorCode: "not_tracked_sender",
+        fromDomain: original.fromDomain,
+      });
+      return;
+    }
 
     // Step 5: classify (rules first).
     let emailType = classifyEmail(original.subject, body);

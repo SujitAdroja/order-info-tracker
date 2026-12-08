@@ -134,8 +134,8 @@ How it got there (same 40 emails): thinking on → 39 timeouts; thinking off wit
 **Turning it on (owner's steps, in order):**
 
 1. Privacy policy: say that email text (redacted: no addresses, phone numbers, card digits or OTPs) is sent to Groq's API to read order details, and that Groq doesn't use it for training or keep it by default (D1).
-2. Production migration: `npx drizzle-kit migrate` with the Neon `DATABASE_URL_UNPOOLED` (adds `email_ai_shadow`). Note: the local `drizzle-kit` is currently 0.18.1 (uncommitted downgrade in `package.json`), which can't run migrations: restore `^0.31.11` first.
-3. Vercel production env: `EMAIL_AI_PROVIDER=groq`, `GROQ_API_KEY`, `GROQ_MODEL=qwen/qwen3.8-27b`, `GROQ_REASONING_EFFORT=none`, `EMAIL_AI_SHADOW=true`. (No NVIDIA settings needed.)
+2. ✅ Production migration `0011_ai_shadow` applied to Neon (8 Dec 2026, owner approved; drizzle-kit 0.31 run from a temporary folder, so the local 0.18.1 downgrade didn't matter).
+3. ✅ (owner, 8 Dec 2026) Vercel production env: `EMAIL_AI_PROVIDER=groq`, `GROQ_API_KEY`, `GROQ_MODEL=qwen/qwen3.8-27b`, `GROQ_REASONING_EFFORT=none`, `EMAIL_AI_SHADOW=true`. (No NVIDIA settings needed.)
 4. Merge the branch to `main` (deploys).
 5. After a week or two: `DATABASE_URL=<Neon url> npx tsx scripts/shadow-report.ts --days 14`. Look first at "rules process → AI ignore, email ended parsed" (orders the AI would lose) and the error rate (`llm_unavailable` = free-tier rate limits; if high, move to Groq's paid tier).
 6. If it looks right: set `EMAIL_AI_SHADOW=false` on Vercel and redeploy. That's live mode; set `EMAIL_AI_PROVIDER=none` to switch the AI off at any time.
@@ -155,6 +155,15 @@ Eval on the 40 synthetic emails (`--provider groq --concurrency 1 --delay-ms 250
 
 The one "wrong" outcome is the same for every model: the prompt-injection email carries a fake order number, so the order-number guard keeps it on purpose. `json_schema` on Groq is not recommended: Groq checks the answer itself and rejects the whole reply over one slip (e.g. an item category outside the list) that our repair step would fix.
 
+## Only physical products (8 Dec 2026, on the branch)
+
+Owner decision: KeepTrack tracks physical products (things you can return, get refunded or claim warranty on). Tickets, travel, hotels, rides, food delivery and newsletters are not tracked, even with an order number and an amount. Found in local testing: redBus tickets and a Medium digest ("…Just Shipped Claude 2.0") had become orders through the rules, and the AI read a bus ticket as an order confirmation.
+
+- **Sender list** (`lib/ingest/not-tracked.ts`): redBus, IRCTC, MakeMyTrip and other travel sites, airlines, BookMyShow, Uber/Ola/Rapido, Swiggy/Zomato, Medium/Substack/LinkedIn/Quora (and their subdomains). Their emails are ignored (`not_tracked_sender`) before the rules or the AI run, so the AI quota isn't spent and the order-number guard can't keep them. Groceries (Blinkit, Zepto, Instamart) stay tracked.
+- **AI instructions:** bookings and services (tickets, hotels, rides, food delivery, recharges, bills, subscriptions) are UNRELATED. This covers senders not on the list, unless the email has an order number the rules matched: the order-number guard then keeps it as an order (the guard stops prompt injection, so it stays).
+- **Eval:** `food-delivery-order` now expects ignore; new cases: bus ticket, flight e-ticket, movie tickets, digest with "Shipped" in a headline (44 cases).
+- Existing wrong entries on the dashboard aren't removed automatically: delete them by hand.
+
 ## 7F — Claude comparison ⬜
 
 ---
@@ -168,3 +177,5 @@ The one "wrong" outcome is the same for every model: the prompt-injection email 
 - **8 Dec 2026:** 7E shadow mode built on the branch (migration `0011_ai_shadow`, report script, tests); not deployed.
 - **8 Dec 2026:** Groq provider added on the branch (owner request) and evaluated: Qwen 3.8 27B, GPT-OSS 20B and 120B all 40/40 answered, 98 % right outcome, no order email lost, faster than NVIDIA. The owner declined self-hosted models (Ollama).
 - **8 Dec 2026:** D1 changed: production uses Groq with `qwen/qwen3.8-27b` instead of the NVIDIA trial (owner). Turn-on steps updated.
+- **8 Dec 2026:** Only physical products are tracked (owner): sender list for tickets, travel, rides, food delivery and newsletters, AI instruction for bookings and services, 4 new eval cases.
+- **8 Dec 2026:** Production migration `0011_ai_shadow` applied (owner approved). Owner set the Groq variables in Vercel production. Next: merge to `main`.

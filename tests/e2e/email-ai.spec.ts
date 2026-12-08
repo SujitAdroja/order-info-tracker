@@ -34,11 +34,16 @@ async function forwardingAddress(page: Page) {
 }
 
 /** An auto-forwarded store email (Gmail filter), synthetic. */
-function storeEmail(to: string, subject: string, text: string) {
+function storeEmail(
+  to: string,
+  subject: string,
+  text: string,
+  from = "auto-confirm@amazon.in",
+) {
   return {
     MessageID: randomUUID(),
-    From: "auto-confirm@amazon.in",
-    FromFull: { Email: "auto-confirm@amazon.in", Name: "Amazon.in" },
+    From: from,
+    FromFull: { Email: from, Name: "" },
     To: to,
     ToFull: [{ Email: to, Name: "" }],
     OriginalRecipient: to,
@@ -58,6 +63,7 @@ type Row = {
   review_reason: string | null;
   purchase_id: string | null;
   shipping_status: string | null;
+  ai_read: boolean;
 };
 
 /** This user's processed emails (oldest first), with the linked order's stage. */
@@ -70,7 +76,8 @@ async function emailsOf(to: string): Promise<Row[]> {
   try {
     return await sql<Row[]>`
       select e.email_type, e.status, e.error_code,
-             e.review_reason, e.purchase_id, p.shipping_status
+             e.review_reason, e.purchase_id, p.shipping_status,
+             e.llm_parsed_at is not null as ai_read
       from inbound_emails e
       join forwarding_addresses f on f.user_id = e.user_id
       left join purchases p on p.id = e.purchase_id
@@ -116,6 +123,50 @@ test("a promotion that sounds like an order is ignored when the AI is sure", asy
     error_code: "not_a_purchase",
     purchase_id: null,
   });
+});
+
+test("tickets, food delivery and newsletters are ignored before the rules or the AI read them", async ({
+  page,
+  request,
+}) => {
+  await signUp(page);
+  const to = await forwardingAddress(page);
+  // Each has an order number and an amount, or "shipped" in a headline.
+  await post(
+    request,
+    storeEmail(
+      to,
+      "[ai:ship RB55120987] Your ticket is confirmed",
+      "Order ID: RB55120987. Pune to Goa, 20 Dec, seat 22. Amount paid: Rs. 940.",
+      "noreply@mail.redbus.in",
+    ),
+  );
+  await post(
+    request,
+    storeEmail(
+      to,
+      "Your order from Spice Route has been delivered",
+      "Order #FD99120345. Paneer Butter Masala x1. Total paid: Rs. 412.",
+      "noreply@swiggy.in",
+    ),
+  );
+  await post(
+    request,
+    storeEmail(
+      to,
+      "Example AI Just Shipped Version 2.0 + 19 more",
+      "Your daily digest. Read more stories. Unsubscribe.",
+      "noreply@medium.com",
+    ),
+  );
+  const rows = await settled(to, 3);
+  for (const row of rows)
+    expect(row).toMatchObject({
+      status: "ignored",
+      error_code: "not_tracked_sender",
+      purchase_id: null,
+      ai_read: false,
+    });
 });
 
 test("payment confirmations update a known order and never create one", async ({

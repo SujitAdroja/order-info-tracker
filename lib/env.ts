@@ -76,6 +76,25 @@ export const envSchema = z
     LLM_DAILY_USER_CAP: intFromString(30),
     LLM_DAILY_GLOBAL_CAP: intFromString(2000),
 
+    // Phase 7: AI email understanding (docs/AI_EMAIL_UNDERSTANDING_PLAN.md §5).
+    // Unset → Claude when ANTHROPIC_API_KEY is set, otherwise off.
+    EMAIL_AI_PROVIDER: optionalString.pipe(
+      z.enum(["anthropic", "nvidia", "none"]).optional(),
+    ),
+    NVIDIA_API_KEY: optionalString,
+    NVIDIA_BASE_URL: optionalString
+      .pipe(z.url().optional())
+      .transform((v) => v ?? "https://integrate.api.nvidia.com/v1"),
+    NVIDIA_MODEL: optionalString,
+    NVIDIA_STRUCTURED_OUTPUT: optionalString
+      .pipe(z.enum(["json_schema", "json_object"]).optional())
+      .transform((v) => v ?? "json_schema"),
+    // The free NVIDIA trial forbids production use and personal data (plan
+    // §2). Only "true" after a paid plan's terms allow both.
+    NVIDIA_PRODUCTION_ALLOWED: optionalString.transform((v) => v === "true"),
+    // Vercel sets this: "production" | "preview" | "development".
+    VERCEL_ENV: optionalString,
+
     // Encryption (Phase 3+). 32 bytes, base64.
     DATA_ENCRYPTION_KEY: optionalString.pipe(
       z

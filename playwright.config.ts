@@ -27,6 +27,7 @@ const vapid = webpush.generateVAPIDKeys();
 
 export const MOCK_RESEND_URL = "http://localhost:3199";
 export const MOCK_GOOGLE_URL = "http://localhost:3198";
+export const MOCK_NVIDIA_URL = "http://localhost:3197";
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -57,6 +58,12 @@ export default defineConfig({
       timeout: 10_000,
     },
     {
+      command: "node tests/e2e/mocks/nvidia-api.mjs",
+      url: MOCK_NVIDIA_URL,
+      reuseExistingServer: !process.env.CI,
+      timeout: 10_000,
+    },
+    {
       command: `npx next dev --port ${PORT}`,
       url: baseURL,
       reuseExistingServer: !process.env.CI,
@@ -79,8 +86,18 @@ export default defineConfig({
         VAPID_SUBJECT: "mailto:e2e@example.test",
         // Every test signs up from localhost.
         SIGNIN_IP_LIMIT_PER_HOUR: "100000",
-        // Force plan B (no LLM) so tests are deterministic and never spend money.
+        // AI reading goes to a local mock (Phase 7): it answers only emails
+        // marked "[ai:…]" and refuses the rest, so every other test runs the
+        // rule-based path as before. Never a real provider, never money.
         ANTHROPIC_API_KEY: "",
+        EMAIL_AI_PROVIDER: "nvidia",
+        NVIDIA_API_KEY: "e2e-nvidia-key",
+        NVIDIA_BASE_URL: `${MOCK_NVIDIA_URL}/v1`,
+        NVIDIA_MODEL: "e2e/mock-model",
+        NVIDIA_STRUCTURED_OUTPUT: "json_schema",
+        VERCEL_ENV: "",
+        LLM_DAILY_USER_CAP: "100000",
+        LLM_DAILY_GLOBAL_CAP: "100000",
       },
     },
   ],

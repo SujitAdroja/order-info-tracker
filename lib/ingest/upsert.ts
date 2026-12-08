@@ -116,6 +116,8 @@ export async function applyOrder(
     extraReasons: ReviewReason[];
     outForDelivery?: boolean;
     refundCompleted?: boolean;
+    /** Payment confirmation: update a match, never create (merge.ts). */
+    matchOnly?: boolean;
     /** The user chose the order under Review: apply the email to it. */
     targetPurchaseId?: string;
     /** The email being applied, linked from the order's history. */
@@ -167,6 +169,7 @@ export async function applyOrder(
       today: args.today,
       outForDelivery: args.outForDelivery,
       refundCompleted: args.refundCompleted,
+      matchOnly: args.matchOnly,
     });
     if (plan.kind === "ignore")
       return { outcome: "ignored", reason: plan.reason };

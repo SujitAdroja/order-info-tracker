@@ -76,6 +76,50 @@ export const envSchema = z
     LLM_DAILY_USER_CAP: intFromString(30),
     LLM_DAILY_GLOBAL_CAP: intFromString(2000),
 
+    // Phase 7: AI email understanding (docs/AI_EMAIL_UNDERSTANDING_PLAN.md §5).
+    // Unset → Claude when ANTHROPIC_API_KEY is set, otherwise off.
+    EMAIL_AI_PROVIDER: optionalString.pipe(
+      z.enum(["anthropic", "nvidia", "groq", "none"]).optional(),
+    ),
+    // Phase 7E: "true" = the AI reads emails but only records what it would
+    // have done (email_ai_shadow); the rules decide every outcome.
+    EMAIL_AI_SHADOW: optionalString.transform((v) => v === "true"),
+    NVIDIA_API_KEY: optionalString,
+    NVIDIA_BASE_URL: optionalString
+      .pipe(z.url().optional())
+      .transform((v) => v ?? "https://integrate.api.nvidia.com/v1"),
+    NVIDIA_MODEL: optionalString,
+    NVIDIA_STRUCTURED_OUTPUT: optionalString
+      .pipe(z.enum(["json_schema", "json_object"]).optional())
+      // json_object by default: in 7D, Nemotron under schema-constrained
+      // decoding looped until the token limit on half the emails; with
+      // json_object (schema in the prompt, answer validated) it didn't.
+      .transform((v) => v ?? "json_object"),
+    // Reasoning models (e.g. Nemotron) think before answering by default,
+    // which is slow and unneeded for extraction. "off" asks the model not to
+    // (chat_template_kwargs.enable_thinking=false); "default" sends nothing,
+    // for models that reject that option.
+    NVIDIA_THINKING: optionalString
+      .pipe(z.enum(["off", "default"]).optional())
+      .transform((v) => v ?? "off"),
+    // The free NVIDIA trial forbids production use and personal data (plan
+    // §2). Only "true" after a paid plan's terms allow both.
+    NVIDIA_PRODUCTION_ALLOWED: optionalString.transform((v) => v === "true"),
+    // Groq API (OpenAI-compatible); the production provider (D1). Free tier ≈ 4 emails/minute.
+    GROQ_API_KEY: optionalString,
+    GROQ_BASE_URL: optionalString
+      .pipe(z.url().optional())
+      .transform((v) => v ?? "https://api.groq.com/openai/v1"),
+    GROQ_MODEL: optionalString,
+    GROQ_STRUCTURED_OUTPUT: optionalString
+      .pipe(z.enum(["json_schema", "json_object"]).optional())
+      .transform((v) => v ?? "json_object"),
+    // Sent as reasoning_effort for reasoning models ("none" on Qwen3, "low"
+    // on GPT-OSS); unset sends nothing.
+    GROQ_REASONING_EFFORT: optionalString,
+    // Vercel sets this: "production" | "preview" | "development".
+    VERCEL_ENV: optionalString,
+
     // Encryption (Phase 3+). 32 bytes, base64.
     DATA_ENCRYPTION_KEY: optionalString.pipe(
       z

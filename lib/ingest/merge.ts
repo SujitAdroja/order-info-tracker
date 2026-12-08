@@ -80,7 +80,7 @@ export type PurchaseFields = {
 };
 
 export type MergePlan =
-  | { kind: "ignore"; reason: "not_a_purchase" }
+  | { kind: "ignore"; reason: "not_a_purchase" | "payment_unmatched" }
   /** Not safe to apply on our own: the user decides under Review. */
   | { kind: "review"; reason: EmailReviewReason }
   | {
@@ -245,6 +245,11 @@ export type MergeContext = {
   outForDelivery?: boolean;
   /** A "refund" email that says the money was credited (not just started). */
   refundCompleted?: boolean;
+  /**
+   * A payment confirmation (Phase 7): it may fill in an order we already
+   * track, but never creates one; unmatched ones are ignored (owner, 8 Dec 2026).
+   */
+  matchOnly?: boolean;
 };
 
 /** Order-tracking stage an email implies (delivered is a delivery date, not a stage). */
@@ -270,6 +275,7 @@ export function planMerge(
     return { kind: "ignore", reason: "not_a_purchase" };
   }
   if (!existing) {
+    if (ctx.matchOnly) return { kind: "ignore", reason: "payment_unmatched" };
     // A cancellation/refund for an order we never saw: the user says which.
     if (UPDATE_TYPES.has(order.email_type)) {
       return { kind: "review", reason: "unmatched_order" };

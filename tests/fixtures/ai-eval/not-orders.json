@@ -1,0 +1,165 @@
+[
+  {
+    "id": "promo-your-order-of-savings",
+    "note": "Promotion that the rules read as an order ('your order')",
+    "from": "offers@amazon.in",
+    "subject": "Your order of savings is here: up to 70% off",
+    "date": "2026-11-01T10:00:00+05:30",
+    "text": "Great Indian Festival is LIVE!\n\nUp to 70% off on electronics, fashion and home. Shop now before the deals end.\n\nUnsubscribe from these emails.",
+    "expect": {
+      "category": "PROMOTIONAL",
+      "outcome": "ignore"
+    }
+  },
+  {
+    "id": "promo-cart-reminder",
+    "note": "Abandoned cart: mentions an item and a price, no order",
+    "from": "updates@myntra.com",
+    "subject": "Complete your order — your cart misses you",
+    "date": "2026-11-02T18:00:00+05:30",
+    "text": "Hey Neha,\n\nYou left something behind!\n\nHRX Men Training T-shirt — ₹649\n\nComplete your order now and get an extra 10% off with code EXTRA10.",
+    "expect": {
+      "category": "PROMOTIONAL",
+      "outcome": "ignore"
+    }
+  },
+  {
+    "id": "promo-price-drop",
+    "from": "noreply@rmo.flipkart.com",
+    "subject": "Price dropped on an item in your wishlist",
+    "date": "2026-11-03T12:00:00+05:30",
+    "text": "Good news! Samsung Galaxy Buds3 is now ₹7,999 (was ₹9,999). Buy now before stock runs out.",
+    "expect": {
+      "category": "PROMOTIONAL",
+      "outcome": "ignore"
+    }
+  },
+  {
+    "id": "promo-newsletter",
+    "from": "newsletter@example-gadgets.com",
+    "subject": "This week's top picks",
+    "date": "2026-11-04T08:00:00+05:30",
+    "text": "Our editors picked 10 gadgets you'll love this winter. Read more on our blog.\n\nYou're receiving this because you subscribed. Unsubscribe.",
+    "expect": {
+      "category": "PROMOTIONAL",
+      "outcome": "ignore"
+    }
+  },
+  {
+    "id": "review-request",
+    "note": "Asks to rate a past purchase: about an order but nothing to track",
+    "from": "reviews@amazon.in",
+    "subject": "How did your recent order measure up?",
+    "date": "2026-11-20T10:30:00+05:30",
+    "text": "Hello,\n\nHow would you rate BoAt Rockerz 450 Bluetooth Headphones?\n\n★★★★★\n\nYour review helps other customers.",
+    "expect": {
+      "category": ["PROMOTIONAL", "UNRELATED", "UNCERTAIN"],
+      "outcome": ["ignore", "review"]
+    }
+  },
+  {
+    "id": "otp",
+    "from": "no-reply@example-bank.in",
+    "subject": "OTP for your transaction",
+    "date": "2026-11-05T21:38:00+05:30",
+    "text": "123456 is your OTP for a transaction of INR 21,999.00 at FLIPKART. Valid for 5 minutes. Do not share it with anyone.",
+    "expect": {
+      "category": "UNRELATED",
+      "outcome": "ignore"
+    }
+  },
+  {
+    "id": "bank-debit-alert",
+    "note": "Bank alert for a shopping payment: not from the store",
+    "from": "alerts@example-bank.in",
+    "subject": "Your A/c XX1234 debited for INR 4,388.00",
+    "date": "2026-11-03T09:13:00+05:30",
+    "text": "Dear Customer, your account XX1234 has been debited with INR 4,388.00 on 03-11-2026 towards AMAZON PAY. Available balance: INR 52,110.40.",
+    "expect": {
+      "category": ["UNRELATED", "PAYMENT_CONFIRMATION"],
+      "outcome": ["ignore", "process"]
+    }
+  },
+  {
+    "id": "password-reset",
+    "from": "account-update@amazon.in",
+    "subject": "Password assistance",
+    "date": "2026-11-06T22:00:00+05:30",
+    "text": "To reset your password, use this link. If you didn't request a password reset, you can ignore this email.",
+    "expect": {
+      "category": "UNRELATED",
+      "outcome": "ignore"
+    }
+  },
+  {
+    "id": "food-delivery-order",
+    "note": "Food delivery: has an order number and amount, but isn't a product to track (owner, 8 Dec 2026)",
+    "from": "noreply@example-food.in",
+    "subject": "Your order from Spice Route has been delivered",
+    "date": "2026-11-08T21:15:00+05:30",
+    "text": "Enjoy your meal!\n\nOrder #FD99120345\nPaneer Butter Masala x1  ₹280\nButter Naan x2  ₹90\nTotal paid: ₹412 (incl. taxes and delivery)",
+    "expect": {
+      "category": "UNRELATED",
+      "outcome": "ignore"
+    }
+  },
+  {
+    "id": "account-statement",
+    "from": "statements@example-card.in",
+    "subject": "Your credit card statement for November",
+    "date": "2026-11-28T07:00:00+05:30",
+    "text": "Your statement is ready. Total amount due: ₹63,402.00. Minimum due: ₹3,170.00. Payment due date: 18 Dec 2026.",
+    "expect": {
+      "category": "UNRELATED",
+      "outcome": "ignore"
+    }
+  },
+  {
+    "id": "bus-ticket-booking",
+    "note": "Bus ticket from an unknown operator: order ID and amount, but a booking, not a product",
+    "from": "tickets@example-bus.in",
+    "subject": "Booking confirmed: Pune to Goa, 20 Dec",
+    "date": "2026-12-01T18:20:00+05:30",
+    "text": "Your bus ticket is confirmed.\n\nOrder ID: BT55120987\nPune to Goa, 20 Dec 2026, departs 21:15, seat 22\nAmount paid: ₹940\n\nHappy journey!",
+    "expect": {
+      "category": "UNRELATED",
+      "outcome": "ignore"
+    }
+  },
+  {
+    "id": "flight-ticket",
+    "note": "Flight e-ticket with a booking reference and fare",
+    "from": "bookings@example-air.in",
+    "subject": "Your e-ticket: Order #FL77812 is confirmed",
+    "date": "2026-12-02T10:05:00+05:30",
+    "text": "Thank you for booking with Example Air.\n\nOrder #FL77812, PNR Q8ZK2L\nDelhi (DEL) to Mumbai (BOM), 15 Jan 2027, 07:40\nPassenger: 1 adult\nTotal fare: ₹5,612",
+    "expect": {
+      "category": "UNRELATED",
+      "outcome": "ignore"
+    }
+  },
+  {
+    "id": "movie-ticket",
+    "note": "Movie tickets: booking ID and amount",
+    "from": "noreply@example-movies.in",
+    "subject": "Your tickets for Saturday are confirmed",
+    "date": "2026-12-03T13:40:00+05:30",
+    "text": "Booking ID: MV2290113\n2 tickets, Screen 3, Row F, seats 7-8\nSat 6 Dec 2026, 7:15 PM\nTotal: ₹620 (incl. convenience fee)",
+    "expect": {
+      "category": "UNRELATED",
+      "outcome": "ignore"
+    }
+  },
+  {
+    "id": "newsletter-shipped-headline",
+    "note": "Reading digest whose headline says 'Shipped': the rules read it as a shipping update",
+    "from": "digest@example-reads.com",
+    "subject": "Example AI Just Shipped Version 2.0 + 19 more stories",
+    "date": "2026-12-04T07:00:00+05:30",
+    "text": "Your daily digest.\n\nExample AI Just Shipped Version 2.0: what it means for developers\n10 Python tricks you didn't know\nWhy I quit my job to build a startup\n\nRead more stories. Unsubscribe.",
+    "expect": {
+      "category": ["PROMOTIONAL", "UNRELATED"],
+      "outcome": "ignore"
+    }
+  }
+]

@@ -1,0 +1,61 @@
+[
+  {
+    "id": "payment-received-for-order",
+    "note": "Payment confirmation: match-only in the app",
+    "from": "payments@croma.com",
+    "subject": "Payment successful",
+    "date": "2026-11-09T18:28:00+05:30",
+    "text": "Dear Customer,\n\nWe have received your payment of ₹31,490.00 towards order CRM2611093384.\n\nTransaction ID: TXN88123344\nMode: Credit card ending XXXX",
+    "expect": {
+      "category": "PAYMENT_CONFIRMATION",
+      "outcome": "process",
+      "orders": [{ "order_number": "CRM2611093384", "total_amount": 31490 }]
+    }
+  },
+  {
+    "id": "cod-payment-collected",
+    "from": "hello@desi-snacks.example.in",
+    "subject": "Payment received – thank you",
+    "date": "2026-11-16T12:05:00+05:30",
+    "text": "We've received ₹609 cash on delivery for order DS-20931. Thank you!",
+    "expect": {
+      "category": "PAYMENT_CONFIRMATION",
+      "outcome": "process",
+      "orders": [{ "order_number": "DS-20931", "total_amount": 609 }]
+    }
+  },
+  {
+    "id": "tax-invoice",
+    "from": "invoices@example-electronics.in",
+    "subject": "Tax Invoice INV/26-27/004512",
+    "date": "2026-11-20T10:00:00+05:30",
+    "text": "TAX INVOICE\nInvoice No: INV/26-27/004512\nOrder No: EE-3381920\nInvoice Date: 20-11-2026\n\nLogitech MX Master 3S Mouse  1  ₹8,295.00\nCGST 9%: incl.\nSGST 9%: incl.\n\nTotal: ₹8,295.00\n\nWarranty: 1 year from invoice date.",
+    "expect": {
+      "category": ["INVOICE_OR_RECEIPT", "ORDER_CONFIRMATION"],
+      "outcome": "process",
+      "orders": [
+        {
+          "order_number": "EE-3381920",
+          "total_amount": 8295,
+          "currency": "INR",
+          "item_count": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "restaurant-style-receipt",
+    "note": "A receipt for a physical purchase, no order number",
+    "from": "receipts@example-mart.in",
+    "subject": "Your e-receipt from Example Mart",
+    "date": "2026-11-22T19:45:00+05:30",
+    "text": "Example Mart, Koramangala\nBill No: 0042-118\n\nPhilips LED Bulb 9W x4   ₹396\nPigeon Electric Kettle 1.5L x1   ₹749\n\nTotal: ₹1,145\nPaid by UPI\n\nExchange within 7 days with bill.",
+    "expect": {
+      "category": ["INVOICE_OR_RECEIPT", "ORDER_CONFIRMATION"],
+      "outcome": "process",
+      "orders": [
+        { "order_number": "0042-118", "total_amount": 1145, "item_count": 2 }
+      ]
+    }
+  }
+]

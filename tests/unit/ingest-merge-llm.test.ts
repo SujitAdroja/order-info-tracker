@@ -191,6 +191,22 @@ describe("planMerge (Section 6.4)", () => {
     }
   });
 
+  it("a payment confirmation never creates an order; it can fill in a known one", () => {
+    const payment = order({ email_type: "invoice", total_amount: 2000 });
+    expect(planMerge(null, payment, { ...ctx, matchOnly: true })).toEqual({
+      kind: "ignore",
+      reason: "payment_unmatched",
+    });
+    expect(
+      planMerge(existing({ totalAmount: null, currency: null }), payment, {
+        ...ctx,
+        matchOnly: true,
+      }),
+    ).toMatchObject({ kind: "update", fields: { totalAmount: "2000.00" } });
+    // Without the flag an invoice still creates, as before.
+    expect(planMerge(null, payment, ctx).kind).toBe("create");
+  });
+
   it("an email we can't tie to any order goes to Review, not a new purchase", () => {
     const anonymous = order({
       email_type: "shipped",

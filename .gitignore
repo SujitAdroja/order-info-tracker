@@ -16,6 +16,7 @@
 # next.js
 /.next/
 /.next-e2e/
+/.next-e2e-shadow/
 /out/
 
 # production
@@ -52,3 +53,7 @@ next-env.d.ts
 
 # on-device OCR files (copied by scripts/copy-ocr-assets.mjs)
 /public/ocr/
+
+# Phase 7D: own labelled emails (never committed) and eval results
+/.eval-private/
+/.eval-results/

@@ -78,6 +78,13 @@
       "when": 1796130317948,
       "tag": "0010_import_job_lease",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796716740555,
+      "tag": "0011_ai_shadow",
+      "breakpoints": true
     }
   ]
 }

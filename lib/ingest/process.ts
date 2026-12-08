@@ -4,9 +4,14 @@ import { getDb } from "@/lib/db";
 import { inboundEmails, users, type EmailReviewReason } from "@/lib/db/schema";
 import { addDaysISO, todayInTimeZone, type ISODate } from "@/lib/dates";
 import { decryptAny, encrypt } from "@/lib/crypto";
-import { decryptionKeys, env, llmEnabled } from "@/lib/env";
+import { decryptionKeys, env } from "@/lib/env";
+import { emailAIProvider } from "@/lib/ingest/ai/provider-config";
+import { routeUnderstanding } from "@/lib/ingest/ai/route";
+import type { EmailAIProvider } from "@/lib/ingest/ai/types";
+import { understandEmail } from "@/lib/ingest/ai/understand-email";
 import { classifyEmail, isOutForDelivery } from "@/lib/ingest/classify";
-import { genericExtract } from "@/lib/ingest/generic-extract";
+import { isNotTrackedSender } from "@/lib/ingest/not-tracked";
+import { findOrderNumber, genericExtract } from "@/lib/ingest/generic-extract";
 import {
   extractGmailConfirmation,
   isGmailVerification,
@@ -18,11 +23,6 @@ import {
   normalizeText,
   stripInvisible,
 } from "@/lib/ingest/html-to-text";
-import {
-  anthropicModelCall,
-  llmExtract,
-  type ModelCall,
-} from "@/lib/ingest/llm";
 import type { ReviewReason } from "@/lib/ingest/merge";
 
 /** "Refund credited / completed / received" — the money arrived, not just started. */
@@ -35,6 +35,7 @@ import { checkOrderDateBounds } from "@/lib/purchases/input";
 import { pdfToText } from "@/lib/ingest/pdf";
 import { isAutoForwarded } from "@/lib/ingest/postmark";
 import { redact } from "@/lib/ingest/redact";
+import { recordShadow, shadowRow } from "@/lib/ingest/ai/shadow";
 import {
   fetchResendEmail,
   isResendRef,
@@ -235,7 +236,10 @@ async function notifyLlmCapOnce(userId: string) {
 export async function processInboundEmail(
   id: string,
   deps: {
-    modelCall?: ModelCall | null;
+    /** Tests: the AI provider to use (null = AI off). Default: from env. */
+    aiProvider?: EmailAIProvider | null;
+    /** Tests: shadow mode on/off. Default: EMAIL_AI_SHADOW. */
+    aiShadow?: boolean;
     fetchResend?: typeof fetchResendEmail;
     fetchGmail?: typeof fetchGmailMessage;
   } = {},
@@ -416,14 +420,33 @@ export async function processInboundEmail(
       (store?.country && COUNTRY_CURRENCY[store.country]) ||
       user.defaultCurrency;
 
+    // Tickets, travel, rides, food delivery, newsletters: never product
+    // orders. Ignored before the rules or the AI can mistake them for one.
+    if (isNotTrackedSender(original.fromDomain)) {
+      if (forwardedByHand) await notifyNotAnOrder(user.id); // EC-ING-10
+      await finish(id, {
+        status: "ignored",
+        emailType: "other",
+        errorCode: "not_tracked_sender",
+        fromDomain: original.fromDomain,
+      });
+      return;
+    }
+
     // Step 5: classify (rules first).
     let emailType = classifyEmail(original.subject, body);
 
-    // Step 6: template → LLM → generic.
+    // Step 6: template → AI → generic (docs/AI_EMAIL_UNDERSTANDING_PLAN.md §3).
     let orders: ParsedOrder[] = [];
     let source: ParseSource = "generic";
     const extraReasons: ReviewReason[] = imageOnly ? ["image_only"] : [];
     let llmCapReached = false;
+    // What only the AI can tell, per order (same index as `orders`).
+    let aiFlags: { outForDelivery: boolean; refundCompleted: boolean }[] = [];
+    // A payment confirmation updates a known order, never creates one.
+    let matchOnly = false;
+    // Order-related but unclear to the AI: Review, never applied.
+    let forceReview = false;
 
     const template = findTemplate(
       store?.slug ?? null,
@@ -440,49 +463,86 @@ export async function processInboundEmail(
     }
 
     if (source !== "template" && !imageOnly) {
-      const call =
-        deps.modelCall !== undefined
-          ? deps.modelCall
-          : llmEnabled()
-            ? anthropicModelCall(e.ANTHROPIC_API_KEY!, e.LLM_PARSE_MODEL)
-            : null;
-      // Automatic reading being off or capped isn't a problem with the order:
-      // the generic reader runs instead, and only real gaps get flagged.
-      if (call && !(await reserveLlmParse(id, user.id))) {
+      const provider =
+        deps.aiProvider !== undefined ? deps.aiProvider : emailAIProvider();
+      const shadow = deps.aiShadow ?? env().EMAIL_AI_SHADOW;
+      if (provider && shadow) {
+        // Phase 7E shadow mode: the AI only records what it would have done;
+        // the rules below decide. Within the daily caps, without telling the
+        // user, and never retried or failed because of the AI.
+        if (await reserveLlmParse(id, user.id)) {
+          const result = await understandEmail(
+            {
+              text: redact(body, original.fromDomain),
+              subject: original.subject,
+              senderDomain: original.fromDomain,
+              emailDate: original.date,
+            },
+            provider,
+          );
+          await recordShadow(
+            shadowRow(id, provider, result, {
+              type: emailType,
+              orderNumber: findOrderNumber(original.subject, body),
+              total: genericExtract({
+                type: emailType === "other" ? "order_confirmation" : emailType,
+                body,
+                emailDate: original.date,
+                storeName: store?.name ?? null,
+                defaultCurrency: currencyFallback,
+                subject: original.subject,
+              }).total_amount,
+            }),
+          );
+        }
+      } else if (provider && !(await reserveLlmParse(id, user.id))) {
+        // Automatic reading being off or capped isn't a problem with the
+        // order: the generic reader runs instead, and only real gaps get flagged.
         llmCapReached = true;
         await notifyLlmCapOnce(user.id);
-      } else if (call) {
-        const result = await llmExtract(
+      } else if (provider) {
+        const result = await understandEmail(
           {
             text: redact(body, original.fromDomain),
             subject: original.subject,
             senderDomain: original.fromDomain,
             emailDate: original.date,
           },
-          call,
+          provider,
         );
         if (result.ok) {
-          orders = result.orders;
-          source = "llm";
+          const route = routeUnderstanding(result.understanding, emailType, {
+            hasOrderNumber: findOrderNumber(original.subject, body) !== null,
+          });
+          if (route.kind === "ignore") {
+            // EC-ING-10: only a manual forward gets a notice.
+            if (forwardedByHand) await notifyNotAnOrder(user.id);
+            await finish(id, {
+              status: "ignored",
+              emailType: "other",
+              errorCode: "not_a_purchase",
+              fromDomain: original.fromDomain,
+            });
+            return;
+          }
+          matchOnly = route.matchOnly;
+          if (route.kind === "orders") {
+            orders = route.orders.map((o) => o.order);
+            aiFlags = route.orders.map((o) => ({
+              outForDelivery: o.outForDelivery,
+              refundCompleted: o.refundCompleted,
+            }));
+            if (route.flagLowConfidence) extraReasons.push("low_confidence");
+            source = "llm";
+          } else {
+            emailType = route.emailType;
+            forceReview = route.forceReview;
+          }
         } else if (result.retryable) {
           throw new RetryableError(result.error); // EC-ING-17
         }
+        // Any other AI failure: the rule-based result below stands.
       }
-    }
-
-    if (
-      source === "llm" &&
-      orders.every((o) => o.email_type === "other" && !o.items.length)
-    ) {
-      // EC-ING-10: only a manual forward gets a notice.
-      if (forwardedByHand) await notifyNotAnOrder(user.id);
-      await finish(id, {
-        status: "ignored",
-        emailType: "other",
-        errorCode: "not_a_purchase",
-        fromDomain: original.fromDomain,
-      });
-      return;
     }
 
     if (source === "generic") {
@@ -520,9 +580,8 @@ export async function processInboundEmail(
     let anyApplied = false;
     let lastIgnoreReason = "not_a_purchase";
     const reviews: ReviewData["reviews"] = [];
-    for (const parsed of orders.filter(
-      (o) => o.email_type !== "other" || o.items.length,
-    )) {
+    for (const [i, parsed] of orders.entries()) {
+      if (parsed.email_type === "other" && !parsed.items.length) continue;
       const order = sanitizeOrder(
         {
           ...parsed,
@@ -533,6 +592,26 @@ export async function processInboundEmail(
         },
         today,
       );
+      // The email's wording (rules) or the AI's reading, whichever says so.
+      const outForDelivery =
+        order.email_type === "shipped" &&
+        (aiFlags[i]?.outForDelivery ||
+          isOutForDelivery(original.subject, body));
+      const refundCompleted =
+        order.email_type === "refund" &&
+        (aiFlags[i]?.refundCompleted ||
+          isRefundCompleted(original.subject, body));
+      if (forceReview) {
+        // The AI couldn't tell what this order email is about: the user says.
+        reviews.push({
+          reason: "insufficient_order_identity",
+          candidates: [],
+          order,
+          outForDelivery,
+          refundCompleted,
+        });
+        continue;
+      }
       const result = await applyOrder(db, {
         userId: user.id,
         timeZone: user.timezone,
@@ -544,12 +623,9 @@ export async function processInboundEmail(
         today,
         confidence: order.confidence,
         extraReasons,
-        outForDelivery:
-          order.email_type === "shipped" &&
-          isOutForDelivery(original.subject, body),
-        refundCompleted:
-          order.email_type === "refund" &&
-          isRefundCompleted(original.subject, body),
+        outForDelivery,
+        refundCompleted,
+        matchOnly,
         inboundEmailId: id,
       });
       if (result.outcome === "ignored") {
@@ -565,12 +641,8 @@ export async function processInboundEmail(
               : result.reason,
           candidates: result.candidates,
           order,
-          outForDelivery:
-            order.email_type === "shipped" &&
-            isOutForDelivery(original.subject, body),
-          refundCompleted:
-            order.email_type === "refund" &&
-            isRefundCompleted(original.subject, body),
+          outForDelivery,
+          refundCompleted,
         });
         continue;
       }
@@ -611,7 +683,9 @@ export async function processInboundEmail(
         anyApplied || review
           ? llmCapReached
             ? "llm_cap_reached"
-            : null
+            : forceReview
+              ? "ai_uncertain" // told apart from other Review entries
+              : null
           : lastIgnoreReason,
       reviewReason: review?.reason ?? null,
       reviewData: reviewData

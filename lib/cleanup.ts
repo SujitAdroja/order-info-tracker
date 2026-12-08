@@ -1,7 +1,12 @@
 import "server-only";
 import { and, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
-import { inboundEmails, purchases, users } from "@/lib/db/schema";
+import {
+  emailAiShadow,
+  inboundEmails,
+  purchases,
+  users,
+} from "@/lib/db/schema";
 import { recomputePurchase } from "@/lib/purchases/service";
 import { purgeOldRateLimits } from "@/lib/rate-limit";
 
@@ -11,6 +16,7 @@ import { purgeOldRateLimits } from "@/lib/rate-limit";
  * - Emails waiting in Review for 30 days: their saved review data is deleted.
  * - Expire Gmail verification codes after 7 days.
  * - Drop expired rate-limit windows (EC-SEC-04).
+ * - Phase 7E: delete AI shadow records after 30 days.
  * - Section 8 status auto-update + store-policy changes: recompute every
  *   open purchase (active / kept / expired).
  */
@@ -68,9 +74,15 @@ export async function runDailyCleanup() {
 
   const rateLimitsPurged = await purgeOldRateLimits();
 
+  const shadowPurged = await db
+    .delete(emailAiShadow)
+    .where(lt(emailAiShadow.createdAt, sql`now() - interval '30 days'`))
+    .returning({ id: emailAiShadow.id });
+
   return {
     rawPurged: purged.length,
     recomputed: open.length,
     rateLimitsPurged,
+    shadowPurged: shadowPurged.length,
   };
 }

@@ -41,6 +41,20 @@ const DELIVERY_DATE =
 
 const MAX_ITEMS = 20;
 
+/**
+ * The first order number in the subject or body. Only candidates containing
+ * a digit: skips "your order\nOrder ID: …" and "Order Summary"-style words.
+ */
+export function findOrderNumber(subject: string, body: string): string | null {
+  const text = `${subject}\n${body}`;
+  return (
+    [...text.matchAll(ORDER_ID), ...text.matchAll(SHORT_ORDER_ID)]
+      .sort((a, b) => a.index - b.index)
+      .map((m) => m[1])
+      .find((id) => /\d/.test(id)) ?? null
+  );
+}
+
 export function genericExtract(input: {
   type: EmailType;
   body: string;
@@ -52,14 +66,7 @@ export function genericExtract(input: {
   const { body } = input;
   const subject = input.subject ?? "";
 
-  // First candidate containing a digit: skips "your order\nOrder ID: …"
-  // and "Order Summary"-style words. The subject counts too.
-  const text = `${subject}\n${body}`;
-  const externalOrderId =
-    [...text.matchAll(ORDER_ID), ...text.matchAll(SHORT_ORDER_ID)]
-      .sort((a, b) => a.index - b.index)
-      .map((m) => m[1])
-      .find((id) => /\d/.test(id)) ?? null;
+  const externalOrderId = findOrderNumber(subject, body);
 
   const total = findTotal(body);
   const currency =

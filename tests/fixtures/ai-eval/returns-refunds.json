@@ -1,0 +1,90 @@
+[
+  {
+    "id": "return-requested",
+    "from": "updates@myntra.com",
+    "subject": "Return request received for your order",
+    "date": "2026-11-18T10:00:00+05:30",
+    "text": "Hi Neha,\n\nWe've received your return request.\n\nOrder No: 1157893-4419201-0042\nItem: PUMA Unisex Running Shoes (UK 8)\nReason: Size too small\n\nPickup scheduled for 20 Nov 2026 between 9 AM and 7 PM.\nRefund of ₹3,299 will be initiated after quality check.",
+    "expect": {
+      "category": "RETURN_UPDATE",
+      "outcome": "process",
+      "orders": [{ "order_number": "1157893-4419201-0042" }]
+    }
+  },
+  {
+    "id": "return-picked-up",
+    "from": "returns@amazon.in",
+    "subject": "Your return has been picked up",
+    "date": "2026-11-19T15:30:00+05:30",
+    "text": "Hello,\n\nWe've picked up your return.\n\nOrder #405-1100223-4455667\nPhilips BHD356 Hair Dryer\n\nOnce we receive the item, your refund of ₹1,795.00 will be processed within 2-4 business days.",
+    "expect": {
+      "category": "RETURN_UPDATE",
+      "outcome": "process",
+      "orders": [
+        {
+          "order_number": "405-1100223-4455667",
+          "refund_completed": false
+        }
+      ]
+    }
+  },
+  {
+    "id": "refund-initiated",
+    "from": "returns@amazon.in",
+    "subject": "Refund initiated for order #405-1100223-4455667",
+    "date": "2026-11-21T09:00:00+05:30",
+    "text": "Hello,\n\nWe've initiated your refund of ₹1,795.00 for Philips BHD356 Hair Dryer.\n\nOrder #405-1100223-4455667\nRefund method: Original payment method (UPI)\nIt may take 3-5 business days to reflect in your account.",
+    "expect": {
+      "category": "REFUND_UPDATE",
+      "outcome": "process",
+      "orders": [
+        {
+          "order_number": "405-1100223-4455667",
+          "refund_completed": false
+        }
+      ]
+    }
+  },
+  {
+    "id": "refund-credited",
+    "note": "Refund paid, phrased as 'credited'",
+    "from": "noreply@rmo.flipkart.com",
+    "subject": "₹21,999 credited to your bank account",
+    "date": "2026-11-25T11:11:00+05:30",
+    "text": "Hi Arjun,\n\nThe amount of ₹21,999 for your returned item has been credited to your bank account ending XXXX.\n\nOrder ID: OD432198765012345100\nItem: Redmi Note 15 Pro (Midnight Black, 128 GB)\nBank reference no: 99812345",
+    "expect": {
+      "category": "REFUND_UPDATE",
+      "outcome": "process",
+      "orders": [
+        {
+          "order_number": "OD432198765012345100",
+          "refund_completed": true
+        }
+      ]
+    }
+  },
+  {
+    "id": "cancelled-by-seller",
+    "from": "care@nykaa.com",
+    "subject": "Update: An item in your order was cancelled",
+    "date": "2026-11-10T20:00:00+05:30",
+    "text": "Hi there,\n\nUnfortunately the seller couldn't fulfil part of your order.\n\nOrder ID: NYK-71203398\nCancelled: Minimalist 10% Niacinamide Face Serum 30ml\n\nYour refund of ₹599 has been processed to your original payment method.",
+    "expect": {
+      "category": ["CANCELLATION_UPDATE", "REFUND_UPDATE"],
+      "outcome": "process",
+      "orders": [{ "order_number": "NYK-71203398" }]
+    }
+  },
+  {
+    "id": "cancelled-by-customer",
+    "from": "orders@example-gadgets.com",
+    "subject": "Your order EG-55102 has been canceled",
+    "date": "2026-11-12T09:00:00+05:30",
+    "text": "As requested, we've canceled order EG-55102. You have not been charged.",
+    "expect": {
+      "category": "CANCELLATION_UPDATE",
+      "outcome": "process",
+      "orders": [{ "order_number": "EG-55102" }]
+    }
+  }
+]

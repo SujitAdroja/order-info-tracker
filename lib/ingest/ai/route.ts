@@ -97,3 +97,12 @@ export function routeUnderstanding(
   // reader tries with the AI's email type (then Review if it can't place it).
   return { kind: "rules", emailType: aiType, matchOnly, forceReview: false };
 }
+
+/** What the app ends up doing with an email under this route. */
+export type RouteOutcome = "ignore" | "process" | "review";
+
+export function routeOutcome(route: AiRoute): RouteOutcome {
+  if (route.kind === "ignore") return "ignore";
+  if (route.kind === "rules" && route.forceReview) return "review";
+  return "process";
+}

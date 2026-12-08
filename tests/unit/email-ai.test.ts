@@ -3,6 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { anthropicProvider } from "@/lib/ingest/ai/providers/anthropic";
 import { buildEmailPrompt } from "@/lib/ingest/ai/prompt";
 import { chooseProvider } from "@/lib/ingest/ai/provider-config";
+import { groqProvider } from "@/lib/ingest/ai/providers/groq";
 import {
   nvidiaProvider,
   parseJsonContent,
@@ -417,6 +418,9 @@ describe("NVIDIA adapter (mocked fetch)", () => {
     expect(parseJsonContent('```json\n{"a":1}\n```')).toEqual({ a: 1 });
     expect(parseJsonContent("not json")).toBeNull();
     expect(parseJsonContent(null)).toBeNull();
+    expect(parseJsonContent('<think>\nhmm\n</think>\n{"a":1}')).toEqual({
+      a: 1,
+    });
     const cut = await make((async () =>
       ok('{"classification":', "length")) as typeof fetch).understandEmail(
       prompt,
@@ -457,6 +461,67 @@ describe("NVIDIA adapter (mocked fetch)", () => {
   });
 });
 
+describe("Groq adapter (fake fetch)", () => {
+  const prompt = buildEmailPrompt(input);
+  const call = async (reasoningEffort?: string) => {
+    const f = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                finish_reason: "stop",
+                message: { content: JSON.stringify(answer()) },
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+    );
+    const p = groqProvider({
+      apiKey: "test-key",
+      model: "vendor/test-model",
+      baseUrl: "https://groq.example.test/openai/v1",
+      structuredOutput: "json_object",
+      reasoningEffort,
+      fetch: f as unknown as typeof fetch,
+    });
+    const r = await p.understandEmail(prompt);
+    const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
+    return { p, r, url, body: JSON.parse(init.body as string) };
+  };
+
+  it("uses the shared chat-completions request and reads the answer", async () => {
+    const { p, r, url, body } = await call();
+    expect(p.name).toBe("groq");
+    expect(url).toBe("https://groq.example.test/openai/v1/chat/completions");
+    expect(toUnderstanding(r.output)?.category).toBe("SHIPPING_UPDATE");
+    expect(body.response_format).toEqual({ type: "json_object" });
+    // NVIDIA's thinking switch is not sent to Groq.
+    expect(body.chat_template_kwargs).toBeUndefined();
+    expect(body.reasoning_effort).toBeUndefined();
+  });
+
+  it("sends reasoning_effort only when set", async () => {
+    expect((await call("none")).body.reasoning_effort).toBe("none");
+  });
+
+  it("a rate limit (429) is retryable, so the email falls back to the rules", async () => {
+    const p = groqProvider({
+      apiKey: "k",
+      model: "m",
+      baseUrl: "https://groq.example.test/openai/v1",
+      structuredOutput: "json_object",
+      fetch: (async () =>
+        new Response("{}", { status: 429 })) as unknown as typeof fetch,
+    });
+    await expect(p.understandEmail(prompt)).rejects.toMatchObject({
+      code: "llm_unavailable",
+      retryable: true,
+    });
+  });
+});
+
 describe("provider choice", () => {
   const base = {
     EMAIL_AI_PROVIDER: undefined,
@@ -464,6 +529,8 @@ describe("provider choice", () => {
     NVIDIA_API_KEY: undefined,
     NVIDIA_MODEL: undefined,
     NVIDIA_PRODUCTION_ALLOWED: false,
+    GROQ_API_KEY: undefined,
+    GROQ_MODEL: undefined,
     VERCEL_ENV: undefined,
   } as const;
 
@@ -496,6 +563,21 @@ describe("provider choice", () => {
         ANTHROPIC_API_KEY: "k",
       }),
     ).toEqual({ provider: null, reason: "off" });
+  });
+
+  it("Groq needs its key and model", () => {
+    const groq = { ...base, EMAIL_AI_PROVIDER: "groq" } as const;
+    expect(chooseProvider(groq)).toEqual({
+      provider: null,
+      reason: "missing_key",
+    });
+    expect(chooseProvider({ ...groq, GROQ_API_KEY: "k" })).toEqual({
+      provider: null,
+      reason: "missing_model",
+    });
+    expect(
+      chooseProvider({ ...groq, GROQ_API_KEY: "k", GROQ_MODEL: "m" }),
+    ).toEqual({ provider: "groq", reason: "configured" });
   });
 
   it("NVIDIA works locally but is refused in production unless explicitly allowed", () => {

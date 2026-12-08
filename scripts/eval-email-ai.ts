@@ -4,12 +4,14 @@
  *   npx tsx scripts/eval-email-ai.ts                 check the set + rules baseline (free, no AI)
  *   npx tsx scripts/eval-email-ai.ts --yes           call the configured provider on every case
  *   npx tsx scripts/eval-email-ai.ts --yes --provider anthropic
+ *   npx tsx scripts/eval-email-ai.ts --yes --provider groq --concurrency 1 --delay-ms 15000
+ *                                                   (pause between calls: free-tier tokens/minute)
  *   npx tsx scripts/eval-email-ai.ts --yes --only refund
  *   npx tsx scripts/eval-email-ai.ts --yes --drills  failure drills (bad key, timeout)
- *   npx tsx scripts/eval-email-ai.ts --yes --timeout-ms 90000   measure past the 20 s app limit (NVIDIA)
+ *   npx tsx scripts/eval-email-ai.ts --yes --timeout-ms 90000   measure past the 20 s app limit (NVIDIA, Groq)
  *   npx tsx scripts/eval-email-ai.ts --set private --yes --provider anthropic
  *
- * Calls cost money (Claude) or trial quota (NVIDIA), so nothing is sent
+ * Calls cost money (Claude) or free-tier quota (NVIDIA, Groq), so nothing is sent
  * without --yes. The synthetic set lives in tests/fixtures/ai-eval/; your own
  * labelled emails go in the git-ignored .eval-private/ and are refused for
  * NVIDIA (the trial forbids personal data, docs/AI_EMAIL_UNDERSTANDING_PLAN.md §2).
@@ -30,12 +32,12 @@ import {
   type EvalCase,
 } from "@/lib/ingest/ai/eval";
 import {
+  buildProvider,
   chooseProvider,
   emailAIProvider,
 } from "@/lib/ingest/ai/provider-config";
 import { anthropicProvider } from "@/lib/ingest/ai/providers/anthropic";
-import { nvidiaProvider } from "@/lib/ingest/ai/providers/nvidia";
-import type { EmailAIProvider } from "@/lib/ingest/ai/types";
+import type { AIProviderName, EmailAIProvider } from "@/lib/ingest/ai/types";
 import {
   understandEmail,
   type UnderstandResult,
@@ -51,11 +53,12 @@ const SETS = {
 type Args = {
   yes: boolean;
   set: keyof typeof SETS;
-  provider: "anthropic" | "nvidia" | undefined;
+  provider: AIProviderName | undefined;
   only: string | undefined;
   concurrency: number;
   drills: boolean;
   timeoutMs: number | undefined;
+  delayMs: number;
 };
 
 function parseArgs(argv: string[]): Args {
@@ -67,8 +70,8 @@ function parseArgs(argv: string[]): Args {
   if (set !== "synthetic" && set !== "private")
     throw new Error(`--set must be synthetic or private`);
   const provider = value("--provider");
-  if (provider && provider !== "anthropic" && provider !== "nvidia")
-    throw new Error(`--provider must be anthropic or nvidia`);
+  if (provider && !["anthropic", "nvidia", "groq"].includes(provider))
+    throw new Error(`--provider must be anthropic, nvidia or groq`);
   return {
     yes: argv.includes("--yes"),
     set,
@@ -79,6 +82,7 @@ function parseArgs(argv: string[]): Args {
     timeoutMs: value("--timeout-ms")
       ? Number(value("--timeout-ms"))
       : undefined,
+    delayMs: Math.max(0, Number(value("--delay-ms") ?? 0) || 0),
   };
 }
 
@@ -151,21 +155,12 @@ async function pool<T, R>(
 }
 
 /** Failure drills: a wrong key and an impossible timeout must fail cleanly. */
-async function drills(e: Env, name: "anthropic" | "nvidia", c: EvalCase) {
+async function drills(e: Env, name: AIProviderName, c: EvalCase) {
   const quiet = () => {};
-  const badKey: EmailAIProvider =
-    name === "anthropic"
-      ? anthropicProvider({
-          apiKey: "sk-ant-invalid-eval-drill",
-          model: e.LLM_PARSE_MODEL,
-        })
-      : nvidiaProvider({
-          apiKey: "invalid-eval-drill",
-          model: e.NVIDIA_MODEL!,
-          baseUrl: e.NVIDIA_BASE_URL,
-          structuredOutput: e.NVIDIA_STRUCTURED_OUTPUT,
-          thinking: e.NVIDIA_THINKING,
-        });
+  const badKey = buildProvider(name, e, {
+    apiKey:
+      name === "anthropic" ? "sk-ant-invalid-eval-drill" : "invalid-eval-drill",
+  });
   const slow: EmailAIProvider =
     name === "anthropic"
       ? anthropicProvider({
@@ -177,14 +172,7 @@ async function drills(e: Env, name: "anthropic" | "nvidia", c: EvalCase) {
             maxRetries: 0,
           }),
         })
-      : nvidiaProvider({
-          apiKey: e.NVIDIA_API_KEY!,
-          model: e.NVIDIA_MODEL!,
-          baseUrl: e.NVIDIA_BASE_URL,
-          structuredOutput: e.NVIDIA_STRUCTURED_OUTPUT,
-          thinking: e.NVIDIA_THINKING,
-          timeoutMs: 1,
-        });
+      : buildProvider(name, e, { timeoutMs: 1 });
   const checks: [string, EmailAIProvider, string, boolean][] = [
     ["wrong key", badKey, "llm_auth", false],
     ["timeout", slow, "llm_timeout", true],
@@ -242,15 +230,8 @@ async function main() {
     );
   // --timeout-ms is for measuring only: the app always uses 20 s.
   const provider =
-    args.timeoutMs && choice.provider === "nvidia"
-      ? nvidiaProvider({
-          apiKey: e.NVIDIA_API_KEY!,
-          model: e.NVIDIA_MODEL!,
-          baseUrl: e.NVIDIA_BASE_URL,
-          structuredOutput: e.NVIDIA_STRUCTURED_OUTPUT,
-          thinking: e.NVIDIA_THINKING,
-          timeoutMs: args.timeoutMs,
-        })
+    args.timeoutMs && choice.provider !== "anthropic"
+      ? buildProvider(choice.provider, e, { timeoutMs: args.timeoutMs })
       : emailAIProvider(e)!;
 
   if (!args.yes) {
@@ -269,6 +250,10 @@ async function main() {
     cases,
     args.concurrency,
     async (c, i) => {
+      // Free tiers limit tokens per minute: pause so the limit isn't
+      // scored as the model failing.
+      if (i >= args.concurrency && args.delayMs)
+        await new Promise((r) => setTimeout(r, args.delayMs));
       const r = await understandEmail(inputFor(c), provider, quiet);
       process.stdout.write(
         `  ${i + 1}/${cases.length} ${c.id}: ${r.ok ? r.understanding.category : r.error}\n`,

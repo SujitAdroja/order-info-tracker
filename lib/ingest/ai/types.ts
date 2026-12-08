@@ -4,7 +4,7 @@
  * which one is in use.
  */
 
-export type AIProviderName = "anthropic" | "nvidia";
+export type AIProviderName = "anthropic" | "nvidia" | "groq";
 
 /** What a provider is given: already redacted, never the raw email. */
 export type EmailUnderstandingInput = {

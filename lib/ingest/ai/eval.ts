@@ -7,7 +7,7 @@ import {
   type EmailCategory,
   type EmailUnderstanding,
 } from "@/lib/ingest/ai/schema";
-import { routeUnderstanding } from "@/lib/ingest/ai/route";
+import { routeOutcome, routeUnderstanding } from "@/lib/ingest/ai/route";
 import type { UnderstandResult } from "@/lib/ingest/ai/understand-email";
 import type { EmailType } from "@/lib/ingest/types";
 
@@ -77,12 +77,11 @@ export function aiOutcome(
   rulesType: EmailType,
   c: Pick<EvalCase, "subject" | "text">,
 ): EvalOutcome {
-  const route = routeUnderstanding(u, rulesType, {
-    hasOrderNumber: findOrderNumber(c.subject, c.text) !== null,
-  });
-  if (route.kind === "ignore") return "ignore";
-  if (route.kind === "rules" && route.forceReview) return "review";
-  return "process";
+  return routeOutcome(
+    routeUnderstanding(u, rulesType, {
+      hasOrderNumber: findOrderNumber(c.subject, c.text) !== null,
+    }),
+  );
 }
 
 const normId = (s: string | null | undefined) =>

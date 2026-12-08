@@ -706,6 +706,60 @@ export const rateLimits = pgTable("rate_limits", {
 });
 
 // ---------------------------------------------------------------------------
+// Phase 7E: AI shadow mode (docs/AI_EMAIL_PROGRESS.md)
+// ---------------------------------------------------------------------------
+
+export const AI_SHADOW_OUTCOMES = ["ignore", "process", "review"] as const;
+
+/**
+ * What the AI would have done with an email while EMAIL_AI_SHADOW=true, next
+ * to what the rules did. Never changes the outcome. No email content, order
+ * numbers or amounts: only categories, outcomes and yes/no comparisons.
+ * Deleted after 30 days by the daily cleanup.
+ */
+export const emailAiShadow = pgTable(
+  "email_ai_shadow",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    inboundEmailId: uuid("inbound_email_id")
+      .notNull()
+      .unique()
+      .references(() => inboundEmails.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    ms: integer("ms").notNull(),
+    /** null when the AI answered; else its error code (llm_timeout…). */
+    errorCode: text("error_code"),
+    aiCategory: text("ai_category"),
+    aiConfidence: real("ai_confidence"),
+    aiOutcome: text("ai_outcome", { enum: AI_SHADOW_OUTCOMES }),
+    aiOrderCount: smallint("ai_order_count"),
+    rulesType: text("rules_type").notNull(),
+    rulesOutcome: text("rules_outcome", { enum: AI_SHADOW_OUTCOMES }).notNull(),
+    aiFoundOrderNumber: boolean("ai_found_order_number"),
+    rulesFoundOrderNumber: boolean("rules_found_order_number").notNull(),
+    /** Both found one: the same? null when either didn't. */
+    orderNumberAgrees: boolean("order_number_agrees"),
+    /** Both found a total: the same (within 1)? null when either didn't. */
+    totalAgrees: boolean("total_agrees"),
+  },
+  (t) => [
+    check(
+      "email_ai_shadow_ai_outcome_check",
+      sql`ai_outcome is null or ${inList("ai_outcome", AI_SHADOW_OUTCOMES)}`,
+    ),
+    check(
+      "email_ai_shadow_rules_outcome_check",
+      inList("rules_outcome", AI_SHADOW_OUTCOMES),
+    ),
+    index("email_ai_shadow_created_at_idx").on(t.createdAt),
+  ],
+);
+
+// ---------------------------------------------------------------------------
 // Connected email (Gmail): optional, one account per user
 // ---------------------------------------------------------------------------
 

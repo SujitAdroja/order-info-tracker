@@ -79,8 +79,11 @@ export const envSchema = z
     // Phase 7: AI email understanding (docs/AI_EMAIL_UNDERSTANDING_PLAN.md §5).
     // Unset → Claude when ANTHROPIC_API_KEY is set, otherwise off.
     EMAIL_AI_PROVIDER: optionalString.pipe(
-      z.enum(["anthropic", "nvidia", "none"]).optional(),
+      z.enum(["anthropic", "nvidia", "groq", "none"]).optional(),
     ),
+    // Phase 7E: "true" = the AI reads emails but only records what it would
+    // have done (email_ai_shadow); the rules decide every outcome.
+    EMAIL_AI_SHADOW: optionalString.transform((v) => v === "true"),
     NVIDIA_API_KEY: optionalString,
     NVIDIA_BASE_URL: optionalString
       .pipe(z.url().optional())
@@ -102,6 +105,18 @@ export const envSchema = z
     // The free NVIDIA trial forbids production use and personal data (plan
     // §2). Only "true" after a paid plan's terms allow both.
     NVIDIA_PRODUCTION_ALLOWED: optionalString.transform((v) => v === "true"),
+    // Groq API (OpenAI-compatible); the production provider (D1). Free tier ≈ 4 emails/minute.
+    GROQ_API_KEY: optionalString,
+    GROQ_BASE_URL: optionalString
+      .pipe(z.url().optional())
+      .transform((v) => v ?? "https://api.groq.com/openai/v1"),
+    GROQ_MODEL: optionalString,
+    GROQ_STRUCTURED_OUTPUT: optionalString
+      .pipe(z.enum(["json_schema", "json_object"]).optional())
+      .transform((v) => v ?? "json_object"),
+    // Sent as reasoning_effort for reasoning models ("none" on Qwen3, "low"
+    // on GPT-OSS); unset sends nothing.
+    GROQ_REASONING_EFFORT: optionalString,
     // Vercel sets this: "production" | "preview" | "development".
     VERCEL_ENV: optionalString,
 

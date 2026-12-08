@@ -34,6 +34,7 @@ import { checkOrderDateBounds } from "@/lib/purchases/input";
 import { pdfToText } from "@/lib/ingest/pdf";
 import { isAutoForwarded } from "@/lib/ingest/postmark";
 import { redact } from "@/lib/ingest/redact";
+import { recordShadow, shadowRow } from "@/lib/ingest/ai/shadow";
 import {
   fetchResendEmail,
   isResendRef,
@@ -236,6 +237,8 @@ export async function processInboundEmail(
   deps: {
     /** Tests: the AI provider to use (null = AI off). Default: from env. */
     aiProvider?: EmailAIProvider | null;
+    /** Tests: shadow mode on/off. Default: EMAIL_AI_SHADOW. */
+    aiShadow?: boolean;
     fetchResend?: typeof fetchResendEmail;
     fetchGmail?: typeof fetchGmailMessage;
   } = {},
@@ -448,9 +451,39 @@ export async function processInboundEmail(
     if (source !== "template" && !imageOnly) {
       const provider =
         deps.aiProvider !== undefined ? deps.aiProvider : emailAIProvider();
-      // Automatic reading being off or capped isn't a problem with the order:
-      // the generic reader runs instead, and only real gaps get flagged.
-      if (provider && !(await reserveLlmParse(id, user.id))) {
+      const shadow = deps.aiShadow ?? env().EMAIL_AI_SHADOW;
+      if (provider && shadow) {
+        // Phase 7E shadow mode: the AI only records what it would have done;
+        // the rules below decide. Within the daily caps, without telling the
+        // user, and never retried or failed because of the AI.
+        if (await reserveLlmParse(id, user.id)) {
+          const result = await understandEmail(
+            {
+              text: redact(body, original.fromDomain),
+              subject: original.subject,
+              senderDomain: original.fromDomain,
+              emailDate: original.date,
+            },
+            provider,
+          );
+          await recordShadow(
+            shadowRow(id, provider, result, {
+              type: emailType,
+              orderNumber: findOrderNumber(original.subject, body),
+              total: genericExtract({
+                type: emailType === "other" ? "order_confirmation" : emailType,
+                body,
+                emailDate: original.date,
+                storeName: store?.name ?? null,
+                defaultCurrency: currencyFallback,
+                subject: original.subject,
+              }).total_amount,
+            }),
+          );
+        }
+      } else if (provider && !(await reserveLlmParse(id, user.id))) {
+        // Automatic reading being off or capped isn't a problem with the
+        // order: the generic reader runs instead, and only real gaps get flagged.
         llmCapReached = true;
         await notifyLlmCapOnce(user.id);
       } else if (provider) {

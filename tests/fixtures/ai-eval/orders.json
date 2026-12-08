@@ -1,0 +1,164 @@
+[
+  {
+    "id": "amazon-order-two-items",
+    "note": "Standard confirmation, two items, total with delivery",
+    "from": "auto-confirm@amazon.in",
+    "subject": "Your Amazon.in order #408-5521907-3318402 of 2 items",
+    "date": "2026-11-03T09:12:00+05:30",
+    "text": "Hello Riya,\n\nThank you for shopping with us. We'll send a confirmation when your items ship.\n\nOrder #408-5521907-3318402\nPlaced on 3 November 2026\n\nArriving Friday\n\nBoAt Rockerz 450 Bluetooth Headphones (Black)\nQty: 1\n₹1,499.00\nSold by: Cloudtail Example Retail\n\nPrestige Iris 750W Mixer Grinder\nQty: 1\n₹2,849.00\n\nItem Subtotal: ₹4,348.00\nDelivery: ₹40.00\nOrder Total: ₹4,388.00\n\nShip to:\nRiya Example\n12 Sample Lane\nPune 411001\n\nReturn window: 10 days from delivery for most items.",
+    "expect": {
+      "category": "ORDER_CONFIRMATION",
+      "outcome": "process",
+      "orders": [
+        {
+          "order_number": "408-5521907-3318402",
+          "total_amount": 4388,
+          "currency": "INR",
+          "item_count": 2
+        }
+      ]
+    }
+  },
+  {
+    "id": "flipkart-order-placed",
+    "from": "noreply@rmo.flipkart.com",
+    "subject": "Your Order for Redmi Note 15 Pro has been successfully placed",
+    "date": "2026-11-05T21:40:00+05:30",
+    "text": "Hi Arjun,\n\nYour order has been successfully placed.\n\nOrder ID: OD432198765012345100\nOrder placed on Nov 05, 2026\n\nRedmi Note 15 Pro (Midnight Black, 128 GB) (8 GB RAM)\nSeller: ExampleMobiles RetailNet\nQty: 1\nPrice: ₹21,999\n\nAmount Paid: ₹21,999\nDelivery by Sat, Nov 08\n\n7 days Replacement Policy",
+    "expect": {
+      "category": "ORDER_CONFIRMATION",
+      "outcome": "process",
+      "orders": [
+        {
+          "order_number": "OD432198765012345100",
+          "total_amount": 21999,
+          "currency": "INR",
+          "item_count": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "myntra-order-confirmed",
+    "from": "updates@myntra.com",
+    "subject": "Order Confirmed: Your Myntra order is on track",
+    "date": "2026-11-07T13:05:00+05:30",
+    "text": "Hey Neha,\n\nYour order is confirmed!\n\nOrder No: 1157893-4419201-0042\n\nROADSTER Men Slim Fit Casual Shirt\nSize: M | Qty: 1\n₹899\n\nPUMA Unisex Running Shoes\nSize: UK 8 | Qty: 1\n₹3,299\n\nTotal Amount: ₹4,198\nPayment mode: UPI\n\nEasy 14 day returns & exchange.",
+    "expect": {
+      "category": "ORDER_CONFIRMATION",
+      "outcome": "process",
+      "orders": [
+        {
+          "order_number": "1157893-4419201-0042",
+          "total_amount": 4198,
+          "currency": "INR",
+          "item_count": 2
+        }
+      ]
+    }
+  },
+  {
+    "id": "croma-tv-serial-warranty",
+    "note": "Electronics with warranty and serial number in the email",
+    "from": "orders@croma.com",
+    "subject": "Thank you for your purchase at Croma",
+    "date": "2026-11-09T18:30:00+05:30",
+    "text": "Dear Customer,\n\nThank you for shopping at Croma.\n\nOrder Number: CRM2611093384\nDate: 09/11/2026\n\nItem: Samsung 43\" Crystal 4K UHD Smart TV\nSerial No: 0B9X3EXAMPLE12\nManufacturer Warranty: 1 year\nPrice: ₹31,490.00\n\nGrand Total: ₹31,490.00\n\nThis product is eligible for 7 days replacement for manufacturing defects only.",
+    "expect": {
+      "category": "ORDER_CONFIRMATION",
+      "outcome": "process",
+      "orders": [
+        {
+          "order_number": "CRM2611093384",
+          "total_amount": 31490,
+          "currency": "INR",
+          "item_count": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "nykaa-order-usd-free-text",
+    "note": "Different wording: 'We've got your order'",
+    "from": "care@nykaa.com",
+    "subject": "We've got your order!",
+    "date": "2026-11-10T08:00:00+05:30",
+    "text": "Hi there,\n\nWe've got your order and are getting it ready.\n\nOrder ID: NYK-71203398\n\n1 x Minimalist 10% Niacinamide Face Serum 30ml — ₹599\n2 x Lakme 9to5 Primer + Matte Lipstick — ₹450 each\n\nTotal payable: ₹1,499\n\nNote: beauty products are non-returnable once opened.",
+    "expect": {
+      "category": "ORDER_CONFIRMATION",
+      "outcome": "process",
+      "orders": [
+        {
+          "order_number": "NYK-71203398",
+          "total_amount": 1499,
+          "currency": "INR",
+          "item_count": 2
+        }
+      ]
+    }
+  },
+  {
+    "id": "two-orders-one-email",
+    "note": "Split shipment confirmation listing two order numbers",
+    "from": "auto-confirm@amazon.in",
+    "subject": "Your Amazon.in orders have been placed",
+    "date": "2026-11-11T19:20:00+05:30",
+    "text": "Hello,\n\nYour purchase was split into 2 orders.\n\nOrder #405-1100223-4455667\nPhilips BHD356 Hair Dryer — ₹1,795.00\nOrder Total: ₹1,795.00\n\nOrder #405-7788990-1122334\nClassmate Spiral Notebook (Pack of 6) — ₹312.00\nOrder Total: ₹312.00\n\nWe'll let you know when they ship.",
+    "expect": {
+      "category": "ORDER_CONFIRMATION",
+      "outcome": "process",
+      "orders": [
+        {
+          "order_number": "405-1100223-4455667",
+          "total_amount": 1795,
+          "item_count": 1
+        },
+        {
+          "order_number": "405-7788990-1122334",
+          "total_amount": 312,
+          "item_count": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "international-order-usd",
+    "note": "Foreign store, USD",
+    "from": "orders@example-gadgets.com",
+    "subject": "Order confirmation #EG-55102",
+    "date": "2026-11-12T02:10:00+05:30",
+    "text": "Thanks for your order!\n\nOrder #EG-55102\n\nAnker 737 Power Bank (24,000mAh) x1  $109.99\nShipping: $12.00\nTax: $0.00\nTotal: $121.99 USD\n\nReturns accepted within 30 days of delivery.",
+    "expect": {
+      "category": "ORDER_CONFIRMATION",
+      "outcome": "process",
+      "orders": [
+        {
+          "order_number": "EG-55102",
+          "total_amount": 121.99,
+          "currency": "USD",
+          "item_count": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "hinglish-order",
+    "note": "Hinglish wording from a small D2C store",
+    "from": "hello@desi-snacks.example.in",
+    "subject": "Aapka order confirm ho gaya hai! 🎉",
+    "date": "2026-11-13T11:45:00+05:30",
+    "text": "Namaste Kabir ji,\n\nAapka order confirm ho gaya hai. Hum jaldi hi ise dispatch karenge.\n\nOrder no. DS-20931\nBhakarwadi 500g x 2 = ₹360\nKhakhra combo x 1 = ₹249\nKul raashi: ₹609 (COD)\n\nDhanyavaad!",
+    "expect": {
+      "category": "ORDER_CONFIRMATION",
+      "outcome": "process",
+      "orders": [
+        {
+          "order_number": "DS-20931",
+          "total_amount": 609,
+          "currency": "INR",
+          "item_count": 2
+        }
+      ]
+    }
+  }
+]

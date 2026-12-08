@@ -1,0 +1,91 @@
+[
+  {
+    "id": "amazon-shipped",
+    "from": "shipment-tracking@amazon.in",
+    "subject": "Your Amazon.in order #408-5521907-3318402 has been dispatched",
+    "date": "2026-11-04T07:30:00+05:30",
+    "text": "Hello,\n\nYour package has been dispatched.\n\nOrder #408-5521907-3318402\nCarrier: Amazon Transportation Services\nTracking ID: 362123456789\n\nArriving Friday, 7 November\n\nBoAt Rockerz 450 Bluetooth Headphones (Black)",
+    "expect": {
+      "category": "SHIPPING_UPDATE",
+      "outcome": "process",
+      "orders": [
+        {
+          "order_number": "408-5521907-3318402",
+          "out_for_delivery": false
+        }
+      ]
+    }
+  },
+  {
+    "id": "out-for-delivery-odd-wording",
+    "note": "Out for delivery without the usual phrase (rules miss it)",
+    "from": "noreply@rmo.flipkart.com",
+    "subject": "An update on your parcel",
+    "date": "2026-11-08T08:05:00+05:30",
+    "text": "Hi Arjun,\n\nGood news! Our wishmaster is on the way to your doorstep with your package today. Please keep your phone handy.\n\nOrder ID: OD432198765012345100\nRedmi Note 15 Pro (Midnight Black, 128 GB)\n\nPay on delivery: ₹0 (prepaid)",
+    "expect": {
+      "category": "SHIPPING_UPDATE",
+      "outcome": "process",
+      "orders": [
+        {
+          "order_number": "OD432198765012345100",
+          "out_for_delivery": true
+        }
+      ]
+    }
+  },
+  {
+    "id": "in-transit-courier",
+    "from": "alerts@example-courier.in",
+    "subject": "Shipment update for AWB 77120098341",
+    "date": "2026-11-14T16:40:00+05:30",
+    "text": "Your shipment from MYNTRA is in transit.\n\nAWB: 77120098341\nOrder ref: 1157893-4419201-0042\nCurrent location: Bhiwandi hub\nExpected delivery: 17 Nov 2026",
+    "expect": {
+      "category": "SHIPPING_UPDATE",
+      "outcome": "process",
+      "orders": [{ "order_number": "1157893-4419201-0042" }]
+    }
+  },
+  {
+    "id": "amazon-delivered",
+    "from": "shipment-tracking@amazon.in",
+    "subject": "Delivered: Your Amazon.in package",
+    "date": "2026-11-07T14:22:00+05:30",
+    "text": "Your package was delivered.\n\nOrder #408-5521907-3318402\nDelivered to: Front door\nDelivered on Friday, 7 November 2026, 2:15 PM\n\nBoAt Rockerz 450 Bluetooth Headphones (Black)\n\nReturn or replace items: eligible through 17 November 2026.",
+    "expect": {
+      "category": "DELIVERY_UPDATE",
+      "outcome": "process",
+      "orders": [{ "order_number": "408-5521907-3318402" }]
+    }
+  },
+  {
+    "id": "delivered-hinglish",
+    "from": "hello@desi-snacks.example.in",
+    "subject": "Aapka parcel pahunch gaya",
+    "date": "2026-11-16T12:00:00+05:30",
+    "text": "Kabir ji, aapka order DS-20931 safaltapoorvak deliver ho gaya hai. Swaad ka anand lijiye!",
+    "expect": {
+      "category": "DELIVERY_UPDATE",
+      "outcome": "process",
+      "orders": [{ "order_number": "DS-20931" }]
+    }
+  },
+  {
+    "id": "delivery-attempt-failed",
+    "note": "Not delivered: a failed attempt is a shipping update",
+    "from": "alerts@example-courier.in",
+    "subject": "We missed you! Delivery attempt unsuccessful",
+    "date": "2026-11-17T18:10:00+05:30",
+    "text": "We attempted to deliver your shipment AWB 77120098341 (order 1157893-4419201-0042) today but nobody was available. We will try again tomorrow.",
+    "expect": {
+      "category": "SHIPPING_UPDATE",
+      "outcome": "process",
+      "orders": [
+        {
+          "order_number": "1157893-4419201-0042",
+          "out_for_delivery": false
+        }
+      ]
+    }
+  }
+]

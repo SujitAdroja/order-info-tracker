@@ -25,6 +25,8 @@ export function nvidiaProvider(opts: {
   model: string;
   baseUrl: string;
   structuredOutput: NvidiaStructuredOutput;
+  /** "off": ask reasoning models not to think first (much faster). */
+  thinking?: "off" | "default";
   fetch?: typeof fetch;
   timeoutMs?: number;
 }): EmailAIProvider {
@@ -62,6 +64,9 @@ export function nvidiaProvider(opts: {
                 },
               }
             : { type: "json_object" },
+        ...((opts.thinking ?? "off") === "off" && {
+          chat_template_kwargs: { enable_thinking: false },
+        }),
       };
 
       const controller = new AbortController();

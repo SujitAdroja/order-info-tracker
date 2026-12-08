@@ -88,7 +88,17 @@ export const envSchema = z
     NVIDIA_MODEL: optionalString,
     NVIDIA_STRUCTURED_OUTPUT: optionalString
       .pipe(z.enum(["json_schema", "json_object"]).optional())
-      .transform((v) => v ?? "json_schema"),
+      // json_object by default: in 7D, Nemotron under schema-constrained
+      // decoding looped until the token limit on half the emails; with
+      // json_object (schema in the prompt, answer validated) it didn't.
+      .transform((v) => v ?? "json_object"),
+    // Reasoning models (e.g. Nemotron) think before answering by default,
+    // which is slow and unneeded for extraction. "off" asks the model not to
+    // (chat_template_kwargs.enable_thinking=false); "default" sends nothing,
+    // for models that reject that option.
+    NVIDIA_THINKING: optionalString
+      .pipe(z.enum(["off", "default"]).optional())
+      .transform((v) => v ?? "off"),
     // The free NVIDIA trial forbids production use and personal data (plan
     // §2). Only "true" after a paid plan's terms allow both.
     NVIDIA_PRODUCTION_ALLOWED: optionalString.transform((v) => v === "true"),

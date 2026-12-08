@@ -113,6 +113,41 @@ describe("email understanding schema", () => {
     expect(toUnderstanding(bad)).toBeNull();
   });
 
+  it("repairs small item and status slips seen in 7D, without inventing anything", () => {
+    const a = answer() as unknown as {
+      orders: Record<string, unknown>[];
+    };
+    a.orders[0].items = [
+      { name: null, quantity: 1, non_returnable: null },
+      {
+        name: "Kettle",
+        quantity: null,
+        unit_price: 999,
+        category: "kitchen",
+        serial_number: null,
+        warranty_months: null,
+        non_returnable: null,
+      },
+    ];
+    a.orders[0].shipment = { status: "CANCELLED" };
+    a.orders[0].refund = { status: "PAID" };
+    delete a.orders[0].return;
+    const u = toUnderstanding(a)!;
+    expect(u).not.toBeNull();
+    const { order } = u.orders[0];
+    expect(order.items).toEqual([
+      expect.objectContaining({
+        name: "Kettle",
+        quantity: 1,
+        category: "other",
+        non_returnable: false,
+      }),
+    ]);
+    expect(order.delivery_date).toBeNull();
+    expect(u.orders[0].outForDelivery).toBe(false);
+    expect(u.orders[0].refundCompleted).toBe(false);
+  });
+
   it("never keeps bad values: impossible dates, odd currency, negative money, silly quantities", () => {
     const a = answer();
     Object.assign(a.orders[0], {
@@ -354,6 +389,30 @@ describe("NVIDIA adapter (mocked fetch)", () => {
     expect(body.messages[0].content).toContain('"ORDER_CONFIRMATION"');
   });
 
+  it("asks reasoning models not to think first, unless set to the model's default", async () => {
+    const bodyOf = async (thinking?: "off" | "default") => {
+      const f = vi.fn(async () => ok(JSON.stringify(answer())));
+      await nvidiaProvider({
+        apiKey: "test-key",
+        model: "vendor/test-model",
+        baseUrl: "https://nvidia.example.test/v1",
+        structuredOutput: "json_schema",
+        thinking,
+        fetch: f as unknown as typeof fetch,
+      }).understandEmail(prompt);
+      return JSON.parse(
+        (f.mock.calls[0] as unknown as [string, RequestInit])[1].body as string,
+      );
+    };
+    expect((await bodyOf()).chat_template_kwargs).toEqual({
+      enable_thinking: false,
+    });
+    expect((await bodyOf("off")).chat_template_kwargs).toEqual({
+      enable_thinking: false,
+    });
+    expect((await bodyOf("default")).chat_template_kwargs).toBeUndefined();
+  });
+
   it("accepts a ```json fence; garbage and cut-off answers are not output", async () => {
     expect(parseJsonContent('```json\n{"a":1}\n```')).toEqual({ a: 1 });
     expect(parseJsonContent("not json")).toBeNull();
@@ -572,6 +631,17 @@ describe("routing the AI's answer (plan §3)", () => {
         understood({ ...cls("UNRELATED", 0.95), orders: [] }),
         "order_confirmation",
       ),
+    ).toEqual({ kind: "ignore" });
+  });
+
+  it("a sure 'not an order' never drops an email that has an order number (7D injection finding)", () => {
+    const promo = understood({ ...cls("PROMOTIONAL", 1), orders: [] });
+    expect(
+      routeUnderstanding(promo, "order_confirmation", { hasOrderNumber: true }),
+    ).toMatchObject({ kind: "rules", emailType: "order_confirmation" });
+    // When the rules also see no order, it's still ignored.
+    expect(
+      routeUnderstanding(promo, "other", { hasOrderNumber: true }),
     ).toEqual({ kind: "ignore" });
   });
 

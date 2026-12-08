@@ -159,15 +159,77 @@ const text = (s: string | null, max: number) => {
   return t ? t.slice(0, max) : null;
 };
 
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const oneOf = <T extends string>(list: readonly T[], v: unknown): T | null =>
+  list.includes(v as T) ? (v as T) : null;
+
+/**
+ * Small, safe repairs to per-item and status details before the strict check
+ * (7D: without schema-constrained decoding, models slip on these): an item
+ * without a name is dropped, a missing "non-returnable" means returnable, an
+ * unknown item category is "other", an unknown or missing status is "not
+ * stated". The classification itself is never repaired: a wrong category or
+ * a broken shape still fails.
+ */
+export function repairOutput(output: unknown): unknown {
+  if (!isObj(output) || !Array.isArray(output.orders)) return output;
+  const orders = output.orders.map((o: unknown) => {
+    if (!isObj(o)) return o;
+    const items = Array.isArray(o.items)
+      ? o.items
+          .filter(
+            (i: unknown) =>
+              isObj(i) && typeof i.name === "string" && i.name.trim() !== "",
+          )
+          .map((i: Obj) => ({
+            ...i,
+            quantity: typeof i.quantity === "number" ? i.quantity : 1,
+            category: oneOf(CATEGORIES, i.category) ?? "other",
+            non_returnable: i.non_returnable === true,
+          }))
+      : o.items;
+    const shipment = isObj(o.shipment) ? o.shipment : {};
+    return {
+      ...o,
+      items,
+      shipment: {
+        carrier: null,
+        tracking_number: null,
+        estimated_delivery: null,
+        delivered_on: null,
+        ...shipment,
+        status: oneOf(SHIPMENT_STATUSES, shipment.status),
+      },
+      return: {
+        status: oneOf(
+          RETURN_STATUSES,
+          isObj(o.return) ? o.return.status : null,
+        ),
+      },
+      refund: {
+        amount: null,
+        ...(isObj(o.refund) ? o.refund : {}),
+        status: oneOf(
+          REFUND_STATUSES,
+          isObj(o.refund) ? o.refund.status : null,
+        ),
+      },
+    };
+  });
+  return { ...output, orders };
+}
+
 /**
  * Validates provider output and turns it into ParsedOrders. Returns null when
- * the shape is wrong (unknown enum value, missing key, wrong type): the
- * caller retries once, then gives up. Within a valid shape, bad values
- * (impossible dates, odd currencies, negative amounts) become null instead
- * of failing the whole email: never guessed, never invented.
+ * the shape is wrong (unknown category, missing key, wrong type): the caller
+ * retries once, then gives up. Within a valid shape, bad values (impossible
+ * dates, odd currencies, negative amounts) become null instead of failing
+ * the whole email: never guessed, never invented.
  */
 export function toUnderstanding(output: unknown): EmailUnderstanding | null {
-  const parsed = emailUnderstandingSchema.safeParse(output);
+  const parsed = emailUnderstandingSchema.safeParse(repairOutput(output));
   if (!parsed.success) return null;
   const { classification, merchant, orders, extraction } = parsed.data;
   const confidence = Number.isFinite(classification.confidence)

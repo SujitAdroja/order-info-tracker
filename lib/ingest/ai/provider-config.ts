@@ -69,5 +69,6 @@ export function emailAIProvider(e: Env = env()): EmailAIProvider | null {
     model: e.NVIDIA_MODEL!,
     baseUrl: e.NVIDIA_BASE_URL,
     structuredOutput: e.NVIDIA_STRUCTURED_OUTPUT,
+    thinking: e.NVIDIA_THINKING,
   });
 }

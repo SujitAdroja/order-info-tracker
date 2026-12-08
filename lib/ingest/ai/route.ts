@@ -42,13 +42,21 @@ export type AiRoute =
 export function routeUnderstanding(
   u: EmailUnderstanding,
   rulesType: EmailType,
+  /**
+   * The rule-based reader found an order number in the email. Then the AI's
+   * "not an order" never wins over the rules: the 7D evaluation showed text
+   * inside an email can talk the model into "PROMOTIONAL, 100 % sure", so
+   * confidence alone can't protect a real order.
+   */
+  opts: { hasOrderNumber?: boolean } = {},
 ): AiRoute {
   const aiType = CATEGORY_EMAIL_TYPE[u.category];
   const matchOnly = u.category === "PAYMENT_CONFIRMATION";
 
   // PROMOTIONAL / UNRELATED.
   if (aiType === "other") {
-    return rulesType === "other" || u.confidence >= AI_IGNORE_MIN_CONFIDENCE
+    return rulesType === "other" ||
+      (u.confidence >= AI_IGNORE_MIN_CONFIDENCE && !opts.hasOrderNumber)
       ? { kind: "ignore" }
       : {
           kind: "rules",

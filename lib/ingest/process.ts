@@ -10,7 +10,7 @@ import { routeUnderstanding } from "@/lib/ingest/ai/route";
 import type { EmailAIProvider } from "@/lib/ingest/ai/types";
 import { understandEmail } from "@/lib/ingest/ai/understand-email";
 import { classifyEmail, isOutForDelivery } from "@/lib/ingest/classify";
-import { genericExtract } from "@/lib/ingest/generic-extract";
+import { findOrderNumber, genericExtract } from "@/lib/ingest/generic-extract";
 import {
   extractGmailConfirmation,
   isGmailVerification,
@@ -464,7 +464,9 @@ export async function processInboundEmail(
           provider,
         );
         if (result.ok) {
-          const route = routeUnderstanding(result.understanding, emailType);
+          const route = routeUnderstanding(result.understanding, emailType, {
+            hasOrderNumber: findOrderNumber(original.subject, body) !== null,
+          });
           if (route.kind === "ignore") {
             // EC-ING-10: only a manual forward gets a notice.
             if (forwardedByHand) await notifyNotAnOrder(user.id);

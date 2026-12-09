@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { connection as requestTime } from "next/server";
 import { Suspense } from "react";
 import { DisconnectGmailButton } from "@/components/settings/disconnect-gmail-button";
 import { GmailImport } from "@/components/settings/gmail-import";
@@ -49,7 +50,6 @@ const RESULT: Record<string, { text: string; ok: boolean }> = {
 export default function ConnectedEmailPage({
   searchParams,
 }: PageProps<"/settings/email">) {
-  if (!gmailImportEnabled()) notFound();
   return (
     <div className="grid gap-6">
       <div className="grid gap-1">
@@ -82,6 +82,9 @@ async function Content({
 }: {
   searchParams: PageProps<"/settings/email">["searchParams"];
 }) {
+  // Checked at request time, not during the build (which has no settings).
+  await requestTime();
+  if (!gmailImportEnabled()) notFound();
   const [{ gmail }, user] = await Promise.all([searchParams, getCurrentUser()]);
   const [connection, lastImport, sync] = await Promise.all([
     getConnection(user.id),

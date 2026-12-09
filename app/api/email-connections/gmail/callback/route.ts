@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { connection } from "next/server";
 import {
   oauthConfig,
   saveConnection,
@@ -20,6 +21,7 @@ import { getCurrentUserOrNull } from "@/lib/session";
  * Connected email with a short `gmail=` result; nothing sensitive in the URL.
  */
 export async function GET(request: Request) {
+  await connection(); // request time only: the build must not read settings
   if (!gmailImportEnabled())
     return Response.json({ error: "not_found" }, { status: 404 });
   const url = new URL(request.url);

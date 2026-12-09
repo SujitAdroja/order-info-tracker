@@ -1,4 +1,5 @@
 import "server-only";
+import { connection } from "next/server";
 import { and, desc, eq, isNull, notInArray, or, sql } from "drizzle-orm";
 import { getDb, type Db, type Tx } from "@/lib/db";
 import {
@@ -57,6 +58,9 @@ type WriteResult =
 // ---------------------------------------------------------------------------
 
 export async function listStoreOptions(): Promise<StoreOption[]> {
+  // Request time only: pages load this alongside the user, and the build
+  // must not query the database (or need its settings) to prerender them.
+  await connection();
   const rows = await getDb().query.stores.findMany({
     columns: {
       id: true,

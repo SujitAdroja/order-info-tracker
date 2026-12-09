@@ -1,3 +1,4 @@
+import { connection } from "next/server";
 import { cookies } from "next/headers";
 import {
   getConnection,
@@ -16,6 +17,7 @@ import { getCurrentUserOrNull } from "@/lib/session";
 
 /** Starts Gmail consent: PKCE + state in an encrypted cookie, then Google. */
 export async function GET(request: Request) {
+  await connection(); // request time only: the build must not read settings
   if (!gmailImportEnabled())
     return Response.json({ error: "not_found" }, { status: 404 });
   const user = await getCurrentUserOrNull();

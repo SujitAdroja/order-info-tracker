@@ -1,3 +1,4 @@
+import { connection } from "next/server";
 import { cronAuthorized, unauthorized } from "@/lib/cron";
 import { runActiveJobs } from "@/lib/email-connections/import";
 import { scheduleDueSyncs } from "@/lib/email-connections/sync";
@@ -10,6 +11,7 @@ import { scheduleDueSyncs } from "@/lib/email-connections/sync";
 export const maxDuration = 60;
 
 export async function GET(request: Request) {
+  await connection(); // request time only: the build must not read settings
   if (!cronAuthorized(request)) return unauthorized();
   // Mailboxes with "check automatically" on and due get a sync queued;
   // then imports and syncs each advance a batch.

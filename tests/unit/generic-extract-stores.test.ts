@@ -177,6 +177,57 @@ describe("genericExtract on real store email shapes", () => {
     expect(read("Order #U881542 confirmed")).toBe("U881542");
   });
 
+  it("finds an order number on the line under its label (HTML blocks, tables)", () => {
+    const read = (html: string) =>
+      genericExtract({
+        ...base,
+        type: "refund",
+        body: htmlToText(html),
+        emailDate: "2026-12-09",
+        subject: "Your refund request update",
+      }).external_order_id;
+    // A synthetic return-pickup notice laid out like the store's email.
+    expect(
+      read(
+        `<p>The shipment for your refund request is now out for pickup.</p>
+         <div>Order ID</div><div>#U881542</div>`,
+      ),
+    ).toBe("U881542");
+    expect(read(`<p>Order ID</p><p>#U881542</p>`)).toBe("U881542");
+    expect(read(`<div>Order No.:</div><div>U881542</div>`)).toBe("U881542");
+    expect(read(`<div>Order #</div><div>U881542</div>`)).toBe("U881542");
+    expect(read(`<div>Order ID</div><div>#1042</div>`)).toBe("1042");
+    // First column of a table: label in the header row, number under it.
+    expect(
+      read(
+        `<table><tr><th>Order ID</th><th>Date</th></tr>
+         <tr><td>#U881542</td><td>8 Dec 2026</td></tr></table>`,
+      ),
+    ).toBe("U881542");
+    // The sentence form keeps working.
+    expect(
+      read(`<p>refund request against Order ID <b>#U881542</b> is now out</p>`),
+    ).toBe("U881542");
+  });
+
+  it("doesn't take the next line without a clear order-number label", () => {
+    const read = (body: string) =>
+      genericExtract({
+        ...base,
+        type: "shipped",
+        body,
+        emailDate: "2026-12-09",
+        subject: "Update",
+      }).external_order_id;
+    expect(read("Your order\nis on its way 2026")).toBeNull();
+    expect(read("Track your order\n12345 Main Street")).toBeNull();
+    // Needs a digit, and 5+ characters without a "#".
+    expect(read("Order ID\nPENDING")).toBeNull();
+    expect(read("Order ID\n1042")).toBeNull();
+    // Not more than one blank line away.
+    expect(read("Order ID\n\n\nnotes 12345")).toBeNull();
+  });
+
   it("stays below the review threshold when something is missing", () => {
     const o = genericExtract({
       ...base,

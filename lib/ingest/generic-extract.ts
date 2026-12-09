@@ -29,6 +29,16 @@ const ORDER_ID =
 const SHORT_ORDER_ID =
   /\border[ \t]*(?:id|no\.?|number)?[ \t]*:?[ \t]*#[ \t]*([A-Z0-9]{4})\b/gi;
 
+/**
+ * The label on its own line and the number starting the next one (blocks
+ * like <div>Order ID</div><div>#U881542</div>, or the first column of a
+ * table: "Order ID   Date" over "#U881542   8 Dec"). Needs an explicit label
+ * (ID / No. / Number / #) so "Your order\nis on its way" never matches; after
+ * a "#" 4 characters are enough, as on one line.
+ */
+const NEXT_LINE_ORDER_ID =
+  /^[ \t]*order[ \t]*(?:id|no\.?|number|#)[ \t]*:?(?:[ \t]{3}[^\n]*)?\n\n?[ \t]*(?:#[ \t]*([A-Z0-9][A-Z0-9-]{3,39})|([A-Z0-9][A-Z0-9-]{4,39}))\b/gim;
+
 /** "Total", "Grand total"… then up to 30 non-digit chars (may cross a line). */
 const TOTAL =
   /\b(grand total|order total|total amount|amount paid|total paid|total)\b[^\d₹$€£₨]{0,30}((?:₹|₨\.?|Rs\.?|INR|USD|US\$|\$|€|£|AED|SGD)?\s?[\d,]+(?:\.\d{1,2})?)/gi;
@@ -48,10 +58,14 @@ const MAX_ITEMS = 20;
 export function findOrderNumber(subject: string, body: string): string | null {
   const text = `${subject}\n${body}`;
   return (
-    [...text.matchAll(ORDER_ID), ...text.matchAll(SHORT_ORDER_ID)]
+    [
+      ...text.matchAll(ORDER_ID),
+      ...text.matchAll(SHORT_ORDER_ID),
+      ...text.matchAll(NEXT_LINE_ORDER_ID),
+    ]
       .sort((a, b) => a.index - b.index)
-      .map((m) => m[1])
-      .find((id) => /\d/.test(id)) ?? null
+      .map((m) => m[1] ?? m[2])
+      .find((id) => id !== undefined && /\d/.test(id)) ?? null
   );
 }
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseEnv } from "@/lib/env";
 
 const base = {
@@ -117,5 +117,72 @@ describe("parseEnv", () => {
     expect(() => parseEnv({ ...base, AUTH_SECRET: secret })).toThrow(
       expect.objectContaining({ message: expect.not.stringContaining(secret) }),
     );
+  });
+});
+
+describe("AI settings never stop the app", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const quiet = () => vi.spyOn(console, "warn").mockImplementation(() => {});
+
+  it("reads quoted, commented or capitalised values", () => {
+    const warn = quiet();
+    const env = parseEnv({
+      ...base,
+      EMAIL_AI_PROVIDER: '"Groq"  # the production provider',
+      EMAIL_AI_SHADOW: " 'TRUE' ",
+      GROQ_MODEL: '"qwen/qwen3.8-27b"',
+      GROQ_REASONING_EFFORT: "none # Qwen",
+      GROQ_STRUCTURED_OUTPUT: "JSON_OBJECT",
+    });
+    expect(env.EMAIL_AI_PROVIDER).toBe("groq");
+    expect(env.EMAIL_AI_SHADOW).toBe(true);
+    expect(env.GROQ_MODEL).toBe("qwen/qwen3.8-27b");
+    expect(env.GROQ_REASONING_EFFORT).toBe("none");
+    expect(env.GROQ_STRUCTURED_OUTPUT).toBe("json_object");
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("an unknown provider turns the AI off with a warning, not an error", () => {
+    const warn = quiet();
+    const env = parseEnv({ ...base, EMAIL_AI_PROVIDER: "grok" });
+    expect(env.EMAIL_AI_PROVIDER).toBe("none");
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringMatching(/EMAIL_AI_PROVIDER.*none/),
+    );
+    // Names only, never values.
+    expect(String(warn.mock.calls[0][0])).not.toContain("grok");
+  });
+
+  it("an unreadable shadow setting keeps shadow mode on", () => {
+    const warn = quiet();
+    expect(parseEnv({ ...base, EMAIL_AI_SHADOW: "ture" }).EMAIL_AI_SHADOW).toBe(
+      true,
+    );
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/EMAIL_AI_SHADOW/));
+    expect(
+      parseEnv({ ...base, EMAIL_AI_SHADOW: "false" }).EMAIL_AI_SHADOW,
+    ).toBe(false);
+    expect(parseEnv(base).EMAIL_AI_SHADOW).toBe(false);
+  });
+
+  it("bad choices and URLs fall back to their defaults", () => {
+    quiet();
+    const env = parseEnv({
+      ...base,
+      GROQ_STRUCTURED_OUTPUT: "json",
+      NVIDIA_THINKING: "maybe",
+      GROQ_BASE_URL: "api.groq.com",
+    });
+    expect(env.GROQ_STRUCTURED_OUTPUT).toBe("json_object");
+    expect(env.NVIDIA_THINKING).toBe("off");
+    expect(env.GROQ_BASE_URL).toBe("https://api.groq.com/openai/v1");
+  });
+
+  it("unset AI settings keep their defaults", () => {
+    const env = parseEnv(base);
+    expect(env.EMAIL_AI_PROVIDER).toBeUndefined();
+    expect(env.GROQ_MODEL).toBeUndefined();
+    expect(env.NVIDIA_STRUCTURED_OUTPUT).toBe("json_object");
+    expect(env.NVIDIA_BASE_URL).toBe("https://integrate.api.nvidia.com/v1");
   });
 });

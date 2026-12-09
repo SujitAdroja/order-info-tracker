@@ -17,6 +17,75 @@ const optionalString = z
 const intFromString = (fallback: number) =>
   z.coerce.number().int().positive().default(fallback);
 
+/**
+ * AI settings never stop the app: on 9 Dec 2026 a mistyped EMAIL_AI_PROVIDER
+ * in Vercel failed every request, sign-in and crons included. Their values
+ * are cleaned of surrounding quotes, a trailing " # comment" and spaces (and
+ * case, for choices); a value that still can't be read falls back to the safe
+ * choice (AI off, shadow mode on) with a warning in the logs. The rest of the
+ * settings stay strict.
+ */
+const settingWarnings: string[] = [];
+
+export function cleanSetting(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined;
+  const s = raw
+    .replace(/\s+#[\s\S]*$/, "")
+    .trim()
+    .replace(/^(["'])([\s\S]*)\1$/, "$2")
+    .trim();
+  return s === "" ? undefined : s;
+}
+
+const cleanString = z.string().optional().transform(cleanSetting);
+
+function forgivingChoice<T extends string, U, I>(
+  name: string,
+  values: readonly T[],
+  fallback: { unset: U; invalid: I; invalidLabel: string },
+) {
+  return z
+    .string()
+    .optional()
+    .transform((raw): T | U | I => {
+      const v = cleanSetting(raw)?.toLowerCase();
+      if (v === undefined) return fallback.unset;
+      if ((values as readonly string[]).includes(v)) return v as T;
+      settingWarnings.push(
+        `${name} isn't one of ${values.join(", ")}; using ${fallback.invalidLabel}`,
+      );
+      return fallback.invalid;
+    });
+}
+
+function forgivingUrl(name: string, fallback: string) {
+  return z
+    .string()
+    .optional()
+    .transform((raw) => {
+      const v = cleanSetting(raw);
+      if (v === undefined) return fallback;
+      if (z.url().safeParse(v).success) return v;
+      settingWarnings.push(`${name} isn't a valid URL; using ${fallback}`);
+      return fallback;
+    });
+}
+
+/** Shadow mode: unset = off (live); unreadable = on, never live by mistake. */
+const shadowSetting = z
+  .string()
+  .optional()
+  .transform((raw) => {
+    const v = cleanSetting(raw)?.toLowerCase();
+    if (v === undefined) return false;
+    if (["true", "1", "yes", "on"].includes(v)) return true;
+    if (["false", "0", "no", "off"].includes(v)) return false;
+    settingWarnings.push(
+      "EMAIL_AI_SHADOW isn't true or false; keeping shadow mode on",
+    );
+    return true;
+  });
+
 export const envSchema = z
   .object({
     NODE_ENV: z
@@ -77,46 +146,69 @@ export const envSchema = z
     LLM_DAILY_GLOBAL_CAP: intFromString(2000),
 
     // Phase 7: AI email understanding (docs/AI_EMAIL_UNDERSTANDING_PLAN.md §5).
-    // Unset → Claude when ANTHROPIC_API_KEY is set, otherwise off.
-    EMAIL_AI_PROVIDER: optionalString.pipe(
-      z.enum(["anthropic", "nvidia", "groq", "none"]).optional(),
+    // Unset → Claude when ANTHROPIC_API_KEY is set, otherwise off. Unreadable
+    // → off (see cleanSetting above).
+    EMAIL_AI_PROVIDER: forgivingChoice(
+      "EMAIL_AI_PROVIDER",
+      ["anthropic", "nvidia", "groq", "none"] as const,
+      {
+        unset: undefined,
+        invalid: "none" as const,
+        invalidLabel: "none (AI off)",
+      },
     ),
     // Phase 7E: "true" = the AI reads emails but only records what it would
     // have done (email_ai_shadow); the rules decide every outcome.
-    EMAIL_AI_SHADOW: optionalString.transform((v) => v === "true"),
+    EMAIL_AI_SHADOW: shadowSetting,
     NVIDIA_API_KEY: optionalString,
-    NVIDIA_BASE_URL: optionalString
-      .pipe(z.url().optional())
-      .transform((v) => v ?? "https://integrate.api.nvidia.com/v1"),
-    NVIDIA_MODEL: optionalString,
-    NVIDIA_STRUCTURED_OUTPUT: optionalString
-      .pipe(z.enum(["json_schema", "json_object"]).optional())
-      // json_object by default: in 7D, Nemotron under schema-constrained
-      // decoding looped until the token limit on half the emails; with
-      // json_object (schema in the prompt, answer validated) it didn't.
-      .transform((v) => v ?? "json_object"),
+    NVIDIA_BASE_URL: forgivingUrl(
+      "NVIDIA_BASE_URL",
+      "https://integrate.api.nvidia.com/v1",
+    ),
+    NVIDIA_MODEL: cleanString,
+    // json_object by default: in 7D, Nemotron under schema-constrained
+    // decoding looped until the token limit on half the emails; with
+    // json_object (schema in the prompt, answer validated) it didn't.
+    NVIDIA_STRUCTURED_OUTPUT: forgivingChoice(
+      "NVIDIA_STRUCTURED_OUTPUT",
+      ["json_schema", "json_object"] as const,
+      {
+        unset: "json_object" as const,
+        invalid: "json_object" as const,
+        invalidLabel: "json_object",
+      },
+    ),
     // Reasoning models (e.g. Nemotron) think before answering by default,
     // which is slow and unneeded for extraction. "off" asks the model not to
     // (chat_template_kwargs.enable_thinking=false); "default" sends nothing,
     // for models that reject that option.
-    NVIDIA_THINKING: optionalString
-      .pipe(z.enum(["off", "default"]).optional())
-      .transform((v) => v ?? "off"),
+    NVIDIA_THINKING: forgivingChoice(
+      "NVIDIA_THINKING",
+      ["off", "default"] as const,
+      { unset: "off" as const, invalid: "off" as const, invalidLabel: "off" },
+    ),
     // The free NVIDIA trial forbids production use and personal data (plan
     // §2). Only "true" after a paid plan's terms allow both.
     NVIDIA_PRODUCTION_ALLOWED: optionalString.transform((v) => v === "true"),
     // Groq API (OpenAI-compatible); the production provider (D1). Free tier ≈ 4 emails/minute.
     GROQ_API_KEY: optionalString,
-    GROQ_BASE_URL: optionalString
-      .pipe(z.url().optional())
-      .transform((v) => v ?? "https://api.groq.com/openai/v1"),
-    GROQ_MODEL: optionalString,
-    GROQ_STRUCTURED_OUTPUT: optionalString
-      .pipe(z.enum(["json_schema", "json_object"]).optional())
-      .transform((v) => v ?? "json_object"),
+    GROQ_BASE_URL: forgivingUrl(
+      "GROQ_BASE_URL",
+      "https://api.groq.com/openai/v1",
+    ),
+    GROQ_MODEL: cleanString,
+    GROQ_STRUCTURED_OUTPUT: forgivingChoice(
+      "GROQ_STRUCTURED_OUTPUT",
+      ["json_schema", "json_object"] as const,
+      {
+        unset: "json_object" as const,
+        invalid: "json_object" as const,
+        invalidLabel: "json_object",
+      },
+    ),
     // Sent as reasoning_effort for reasoning models ("none" on Qwen3, "low"
     // on GPT-OSS); unset sends nothing.
-    GROQ_REASONING_EFFORT: optionalString,
+    GROQ_REASONING_EFFORT: cleanString,
     // Vercel sets this: "production" | "preview" | "development".
     VERCEL_ENV: optionalString,
 
@@ -235,6 +327,7 @@ export const envSchema = z
 export type Env = z.infer<typeof envSchema>;
 
 export function parseEnv(source: Record<string, string | undefined>): Env {
+  settingWarnings.length = 0;
   const result = envSchema.safeParse(source);
   if (!result.success) {
     // Only variable names and messages, never values.
@@ -243,6 +336,8 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
       .join("\n");
     throw new Error(`Invalid environment variables:\n${issues}`);
   }
+  // Names and fallbacks only, never values.
+  for (const w of settingWarnings) console.warn(`[env] ${w}`);
   return result.data;
 }
 

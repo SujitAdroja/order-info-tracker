@@ -48,7 +48,7 @@ KeepTrack is a web app (installable PWA) for people in India who shop online. It
 - **Email:** Resend (inbound webhooks signed with Svix; outbound magic links and reminder fallbacks). A Postmark inbound format is also supported.
 - **Reading:** html-to-text, unpdf (PDF text), tesseract.js (on-device OCR for screenshots), heic-convert, Anthropic SDK (off).
 - **Notifications:** Web Push (VAPID, via `web-push` for encryption), service worker with notification action buttons.
-- **Tests:** Vitest (441 unit tests), Playwright (172 browser tests across phone and desktop, some desktop- or phone-only, including axe accessibility checks in light and dark, a Google/Gmail mock and a fake NVIDIA AI API). The full browser suite runs for shared-code changes and feature milestones; otherwise the feature's own specs + accessibility.
+- **Tests:** Vitest (472 unit tests), Playwright (173 browser tests across phone and desktop, some desktop- or phone-only, including axe accessibility checks in light and dark, a Google/Gmail mock and a fake NVIDIA AI API). The full browser suite runs for shared-code changes and feature milestones; otherwise the feature's own specs + accessibility.
 
 ---
 
@@ -74,7 +74,7 @@ Reminders: lib/reminders/schedule.ts (plan) → reminders table → /api/cron/re
 Daily /api/cron/cleanup: purge raw emails > 24 h, expire Review data > 30 days, recompute open purchases
 ```
 
-The system design concepts used (queues, leases, idempotency, checkpoints, encryption, etc.) are listed in `docs/SYSTEM_DESIGN.md`.
+The system design concepts used (queues, leases, idempotency, checkpoints, encryption, etc.) are listed in `docs/SYSTEM_DESIGN.md`. Flow charts of the app, email reading and returns are in `docs/WORKFLOW.md`.
 
 Pure logic lives in small, heavily tested modules: `lib/deadlines/compute.ts` (return windows), `lib/purchases/journey.ts` (item state machine), `lib/ingest/merge.ts` (email merge rules), `lib/ingest/generic-extract.ts` (reading), `lib/reminders/schedule.ts`.
 
@@ -156,6 +156,10 @@ Pure logic lives in small, heavily tested modules: `lib/deadlines/compute.ts` (r
 **AI settings can't stop the app (9 Dec 2026):** after the merge, a mistyped `EMAIL_AI_PROVIDER` in Vercel made every request fail (sign-in and crons included) until it was fixed and the site redeployed. AI settings are now read forgivingly (`cleanSetting` in `lib/env.ts`): quotes, a trailing `# comment`, spaces and case are ignored; an unreadable provider means AI off, an unreadable `EMAIL_AI_SHADOW` keeps shadow mode on, and bad output modes or URLs fall back to defaults, each with an `[env]` warning in the logs (names only). Other settings stay strict.
 
 **Order number on the next line (9 Dec 2026):** two Urbano Fashion return emails ("Order ID #U881542") weren't matched to their order: the 8 Dec one created a second order without a number, the 9 Dec one went to Review. The sentence form already parsed, so the likely cause is a layout that puts the number on the line under its label (`<div>Order ID</div><div>#U881542</div>`, or a table's first column); the raw emails were already deleted, so this wasn't confirmed. `findOrderNumber` (`lib/ingest/generic-extract.ts`) now also reads that layout, with an explicit label (ID / No. / Number / #) and at most one blank line between, plus the usual digit check; 4-character numbers still need a "#" right before them.
+
+**Return emails, one step at a time (10 Dec 2026):** any email saying "refund" used to start the refund, and "refund request received" even finished it. `readReturnProgress` (`lib/ingest/return-progress.ts`) now reads request / pickup scheduled / picked up from the wording, sentence by sentence, ignoring "once…", "after…" and footers; only then does the old refund handling apply. "Initiated and will be credited in 5 days" now means started, not received (`isRefundCompleted`, same file). A pickup without a stated day (a full date, today, tomorrow or "out for pickup") stays "requested", because the day drives the pickup reminder. Review keeps what was read, so adding the email by hand applies the same step (emails already in Review before this change don't have it).
+
+**Same order number, store spelled differently (10 Dec 2026):** when the exact store name doesn't match, an order with the same number also matches if its store name equals the email's store name or sender domain once spaces, punctuation and endings like ".com" are ignored (`isSameStore` in `lib/ingest/store-match.ts`). The number alone never matches (small shops all count from #1001); two fits go to Review.
 
 **Dashboard search (3 Dec 2026):** a search box above the dashboard lists finds purchases by store, any item name or order number (order numbers also match without dashes or spaces). Every word must match, in any order; case and accents are ignored. Results come from every list (on the way, delivered, returns, history), grouped under the list they're in. The query lives in `?q=` (survives refresh and back); it updates as you type, `/` focuses the box, Escape clears it. Matching is in memory over the dashboard's purchases (up to 500, newest first): `lib/purchases/search.ts`, box in `components/purchases/dashboard-search.tsx`. Review emails are not searched.
 

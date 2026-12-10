@@ -196,3 +196,41 @@ export function amazonShippedReal(to: string, orderId: string) {
 <p>Total ₹168.00</p><p>Order # ‫${orderId}</p></div>`,
   });
 }
+
+/**
+ * A small store's return emails: no display name, so the store reads as its
+ * domain, and "refund" is in every one of them.
+ */
+export function smallStoreReturn(
+  to: string,
+  orderId: string,
+  stage: "requested" | "out_for_pickup" | "refund_started",
+) {
+  const [subject, text, date] = {
+    requested: [
+      "Refund request received",
+      "We have received your refund request.",
+      "Tue, 03 Mar 2026 10:15:00 +0530",
+    ],
+    out_for_pickup: [
+      "Update on your refund request",
+      "The shipment for your refund request is now out for pickup.",
+      "Wed, 04 Mar 2026 09:00:00 +0530",
+    ],
+    refund_started: [
+      "Refund initiated",
+      "Your refund has been initiated and will be credited in 5 days.",
+      "Fri, 06 Mar 2026 09:00:00 +0530",
+    ],
+  }[stage];
+  return base(to, {
+    From: "care@acmefashion.com",
+    FromFull: { Email: "care@acmefashion.com", Name: "" },
+    Subject: subject,
+    Date: date,
+    Headers: AUTO_FORWARDED(to),
+    TextBody: "",
+    HtmlBody: `<p>${text}</p><div>Order ID</div><div>#${orderId}</div>
+<p>The refund will be credited to your account after pickup.</p>`,
+  });
+}

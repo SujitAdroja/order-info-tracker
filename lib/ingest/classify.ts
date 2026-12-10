@@ -12,7 +12,7 @@ const RULES: { type: Exclude<EmailType, "gmail_verification">; re: RegExp }[] =
     { type: "refund", re: /\brefund(ed)?\b/i },
     {
       type: "return_initiated",
-      re: /\breturn\b.*\b(initiated|requested|request|received|scheduled|pickup|picked up|created)\b|\bpickup\b.*\breturn\b/i,
+      re: /\breturn\b.*\b(initiated|requested|request|received|scheduled|pickup|picked up|created)\b|\bpickup\b.*\breturn\b|\bout for (?:return )?pick[- ]?up\b/i,
     },
     { type: "cancelled", re: /\b(cancel(l)?ed|cancellation)\b/i },
     // Before "delivered": "out for delivery, will be delivered today" isn't delivered yet.

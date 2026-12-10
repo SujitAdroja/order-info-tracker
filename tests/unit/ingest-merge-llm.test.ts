@@ -23,6 +23,7 @@ import {
   recipientAddresses,
   toRawEmail,
 } from "@/lib/ingest/postmark";
+import type { ReturnProgress } from "@/lib/ingest/return-progress";
 import type { ParsedOrder } from "@/lib/ingest/types";
 
 const order = (over: Partial<ParsedOrder> = {}): ParsedOrder => ({
@@ -365,6 +366,49 @@ describe("planMerge (Section 6.4)", () => {
     );
     expect(plan.kind === "update" && plan.itemSteps).toEqual([
       { id: "i1", steps: ["refund_received"] },
+    ]);
+  });
+
+  it("a pickup email moves a return to its pickup, never to the refund", () => {
+    const plan = (
+      item: Partial<ExistingPurchase["items"][number]>,
+      returnProgress: ReturnProgress,
+    ) => {
+      const p = planMerge(
+        existing({
+          items: [{ id: "i1", name: "Jeans", itemStatus: "active", ...item }],
+        }),
+        order({ email_type: "refund", items: [], total_amount: null }),
+        { ...ctx, returnProgress },
+      );
+      return p.kind === "update" ? [p.itemSteps, p.pickupOn] : p;
+    };
+    const asked = { returnType: "refund", returnStage: "requested" } as const;
+    const day = { step: "pickup_scheduled", on: "2026-03-07" } as const;
+    expect(plan(asked, day)).toEqual([
+      [{ id: "i1", steps: ["pickup_scheduled"] }],
+      "2026-03-07",
+    ]);
+    expect(plan({}, day)).toEqual([
+      [{ id: "i1", steps: ["start_refund", "pickup_scheduled"] }],
+      "2026-03-07",
+    ]);
+    expect(plan(asked, { step: "picked_up" })).toEqual([
+      [{ id: "i1", steps: ["picked_up"] }],
+      undefined,
+    ]);
+    // Replacements are picked up too.
+    expect(
+      plan({ ...asked, returnType: "replacement" }, { step: "picked_up" }),
+    ).toEqual([[{ id: "i1", steps: ["picked_up"] }], undefined]);
+    // No day given, or only the request: nothing beyond "requested".
+    expect(plan(asked, { step: "pickup_scheduled", on: null })).toEqual([
+      [],
+      undefined,
+    ]);
+    expect(plan({}, { step: "requested" })).toEqual([
+      [{ id: "i1", steps: ["start_refund"] }],
+      undefined,
     ]);
   });
 

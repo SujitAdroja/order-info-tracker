@@ -14,6 +14,7 @@ import {
   gmailVerificationLink,
   newsletter,
   orderConfirmation,
+  smallStoreReturn,
 } from "./inbound-fixtures";
 import { signUp } from "./helpers";
 
@@ -252,6 +253,64 @@ async function unmatchedCancellation(page: Page, request: APIRequestContext) {
   });
   return { to, orderId, card: page.getByTestId("review-email") };
 }
+
+test("a small store's return emails find the order and move it one step at a time", async ({
+  page,
+  request,
+}) => {
+  await signUp(page);
+  const to = await forwardingAddress(page);
+  const sql = db();
+  try {
+    const [{ user_id }] = await sql`
+      select user_id from forwarding_addresses
+      where local_part = ${to.split("@")[0]}`;
+    // The order is under the store's proper name; another store happens to
+    // use the same order number.
+    const add = async (store: string) => {
+      const [{ id }] = await sql`
+        insert into purchases (user_id, store_name, external_order_id, source, order_date, delivery_date)
+        values (${user_id}, ${store}, 'U123456', 'manual', '2026-02-25', '2026-03-01')
+        returning id`;
+      await sql`insert into purchase_items (purchase_id, name) values (${id}, 'Jeans')`;
+      return id as string;
+    };
+    const mine = await add("Acme Fashion");
+    const other = await add("Other Shop");
+    const item = async (id: string) => {
+      const [row] = await sql`
+        select return_stage, pickup_on::text as pickup_on, refund_received_on
+        from purchase_items where purchase_id = ${id}`;
+      return { ...row };
+    };
+
+    for (const [email, stage, pickup] of [
+      ["requested", "requested", null],
+      ["out_for_pickup", "pickup_scheduled", "2026-03-04"],
+    ] as const) {
+      await post(request, smallStoreReturn(to, "U123456", email));
+      await expect
+        .poll(() => item(mine), { timeout: 30_000 })
+        .toEqual({
+          return_stage: stage,
+          pickup_on: pickup,
+          refund_received_on: null,
+        });
+    }
+    // A real refund email still starts the refund.
+    await post(request, smallStoreReturn(to, "U123456", "refund_started"));
+    await expect
+      .poll(async () => (await item(mine)).return_stage, { timeout: 30_000 })
+      .toBe("refund_started");
+
+    expect((await item(other)).return_stage).toBeNull();
+    const [{ n }] = await sql`
+      select count(*)::int as n from purchases where user_id = ${user_id}`;
+    expect(n).toBe(2);
+  } finally {
+    await sql.end();
+  }
+});
 
 test.describe("Review", () => {
   test("an unmatched cancellation waits in Review, then goes to the order you pick", async ({

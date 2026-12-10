@@ -1,6 +1,7 @@
 import type { ISODate } from "@/lib/dates";
 import type { ItemStatus } from "@/lib/deadlines/compute";
 import type { EmailReviewReason } from "@/lib/db/schema";
+import type { ReturnProgress } from "@/lib/ingest/return-progress";
 import type { ParsedItem, ParsedOrder } from "@/lib/ingest/types";
 import { laterShippingStatus } from "@/lib/purchases/order-stage";
 import type {
@@ -106,6 +107,8 @@ export type MergePlan =
       itemSteps: { id: string | null; steps: ReturnStep[] }[];
       /** Refund amount stated by the email (single item only). */
       refundAmount?: string | null;
+      /** The day a "pickup_scheduled" step is for (not the email's date). */
+      pickupOn?: ISODate;
     };
 
 const UPDATE_TYPES = new Set(["cancelled", "refund", "return_initiated"]);
@@ -245,6 +248,8 @@ export type MergeContext = {
   outForDelivery?: boolean;
   /** A "refund" email that says the money was credited (not just started). */
   refundCompleted?: boolean;
+  /** A return or refund email about the request or pickup, not the money. */
+  returnProgress?: ReturnProgress | null;
   /**
    * A payment confirmation (Phase 7): it may fill in an order we already
    * track, but never creates one; unmatched ones are ignored (owner, 8 Dec 2026).
@@ -429,7 +434,30 @@ function planUpdate(
       returnStage: i.returnStage ?? null,
     });
 
-  if (order.email_type === "cancelled") {
+  const progress =
+    order.email_type === "refund" || order.email_type === "return_initiated"
+      ? (ctx.returnProgress ?? null)
+      : null;
+  let pickupOn: ISODate | undefined;
+
+  if (progress) {
+    // A pickup without a day stays "requested": the day drives a reminder.
+    const next: ReturnStep[] = [];
+    if (progress.step === "picked_up") next.push("picked_up");
+    if (progress.step === "pickup_scheduled" && progress.on) {
+      next.push("pickup_scheduled");
+      pickupOn = progress.on;
+    }
+    for (const i of pick(
+      (i) =>
+        fresh(i) || returnInProgress({ returnStage: i.returnStage ?? null }),
+    )) {
+      const steps: ReturnStep[] = fresh(i) ? ["start_refund", ...next] : next;
+      if (steps.length) itemSteps.push({ id: i.id, steps });
+    }
+    if (!existing.items.length)
+      itemSteps.push({ id: null, steps: ["start_refund", ...next] });
+  } else if (order.email_type === "cancelled") {
     for (const i of pick(fresh))
       itemSteps.push({ id: i.id, steps: ["cancel_order"] });
     if (!existing.items.length)
@@ -465,7 +493,14 @@ function planUpdate(
       ? toMoney(order.total_amount)
       : null;
 
-  return { kind: "update", fields, addItems, itemSteps, refundAmount };
+  return {
+    kind: "update",
+    fields,
+    addItems,
+    itemSteps,
+    refundAmount,
+    ...(pickupOn ? { pickupOn } : {}),
+  };
 }
 
 /** The date a shipping stage was reached, for the order timeline. */

@@ -251,6 +251,7 @@ export async function attachReviewEmail(
       extraReasons: [],
       outForDelivery: r.outForDelivery,
       refundCompleted: r.refundCompleted,
+      returnProgress: r.returnProgress,
       targetPurchaseId: purchaseId,
       inboundEmailId: emailId,
     });

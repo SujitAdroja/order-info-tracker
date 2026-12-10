@@ -25,16 +25,15 @@ import {
 } from "@/lib/ingest/html-to-text";
 import type { ReviewReason } from "@/lib/ingest/merge";
 
-/** "Refund credited / completed / received" — the money arrived, not just started. */
-function isRefundCompleted(subject: string, body: string): boolean {
-  const re =
-    /\brefund\b[^.\n]{0,60}\b(credited|completed|received|successful(?:ly)?)\b|\b(credited|deposited)\b[^.\n]{0,40}\b(account|card|wallet|upi)\b/i;
-  return re.test(subject) || re.test(body.slice(0, 3000));
-}
 import { checkOrderDateBounds } from "@/lib/purchases/input";
 import { pdfToText } from "@/lib/ingest/pdf";
 import { isAutoForwarded } from "@/lib/ingest/postmark";
 import { redact } from "@/lib/ingest/redact";
+import {
+  isRefundCompleted,
+  readReturnProgress,
+  type ReturnProgress,
+} from "@/lib/ingest/return-progress";
 import { recordShadow, shadowRow } from "@/lib/ingest/ai/shadow";
 import {
   fetchResendEmail,
@@ -80,6 +79,7 @@ export type ReviewData = {
     /** What the email's wording said, needed to apply it later. */
     outForDelivery?: boolean;
     refundCompleted?: boolean;
+    returnProgress?: ReturnProgress | null;
   }[];
 };
 
@@ -597,8 +597,14 @@ export async function processInboundEmail(
         order.email_type === "shipped" &&
         (aiFlags[i]?.outForDelivery ||
           isOutForDelivery(original.subject, body));
+      // About the request or the pickup: then the money hasn't moved yet.
+      const returnProgress =
+        order.email_type === "refund" || order.email_type === "return_initiated"
+          ? readReturnProgress(original.subject, body, original.date)
+          : null;
       const refundCompleted =
         order.email_type === "refund" &&
+        !returnProgress &&
         (aiFlags[i]?.refundCompleted ||
           isRefundCompleted(original.subject, body));
       if (forceReview) {
@@ -609,6 +615,7 @@ export async function processInboundEmail(
           order,
           outForDelivery,
           refundCompleted,
+          returnProgress,
         });
         continue;
       }
@@ -617,6 +624,7 @@ export async function processInboundEmail(
         timeZone: user.timezone,
         store: store ? { id: store.id, name: store.name } : null,
         storeName,
+        fromDomain: original.fromDomain,
         currencyFallback,
         order,
         emailDate: original.date,
@@ -625,6 +633,7 @@ export async function processInboundEmail(
         extraReasons,
         outForDelivery,
         refundCompleted,
+        returnProgress,
         matchOnly,
         inboundEmailId: id,
       });
@@ -643,6 +652,7 @@ export async function processInboundEmail(
           order,
           outForDelivery,
           refundCompleted,
+          returnProgress,
         });
         continue;
       }

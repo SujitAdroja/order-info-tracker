@@ -13,6 +13,8 @@ import {
   type ExistingPurchase,
   type ReviewReason,
 } from "@/lib/ingest/merge";
+import type { ReturnProgress } from "@/lib/ingest/return-progress";
+import { isSameStore } from "@/lib/ingest/store-match";
 import type { ParsedOrder } from "@/lib/ingest/types";
 import { applyReturnStep, paidValues } from "@/lib/purchases/journey";
 import type { Tx } from "@/lib/db";
@@ -48,6 +50,7 @@ async function findExisting(
   userId: string,
   store: StoreRef,
   storeName: string,
+  fromDomain: string | null,
   order: ParsedOrder,
 ) {
   const base = and(
@@ -63,6 +66,24 @@ async function findExisting(
       with: withItems,
     });
     if (byId) return { kind: "match" as const, row: byId };
+
+    // The same number under another spelling of the store ("Urbano Fashion"
+    // / "urbanofashion.com"). Never the number alone: small shops all count
+    // from #1001.
+    const sameNumber = await tx.query.purchases.findMany({
+      where: and(
+        eq(purchases.userId, userId),
+        isNull(purchases.deletedAt),
+        eq(purchases.externalOrderId, order.external_order_id),
+      ),
+      with: withItems,
+    });
+    const fits = sameNumber.filter((p) =>
+      isSameStore(p, { store, storeName, fromDomain }),
+    );
+    if (fits.length === 1) return { kind: "match" as const, row: fits[0] };
+    if (fits.length)
+      return { kind: "ambiguous" as const, ids: fits.map((p) => p.id) };
   }
 
   // Recent orders from this store (by order date for a re-sent confirmation,
@@ -108,6 +129,8 @@ export async function applyOrder(
     timeZone: string;
     store: StoreRef;
     storeName: string;
+    /** The sender's domain, to recognise the store under another spelling. */
+    fromDomain?: string | null;
     currencyFallback: string;
     order: ParsedOrder;
     emailDate: ISODate | null;
@@ -116,6 +139,7 @@ export async function applyOrder(
     extraReasons: ReviewReason[];
     outForDelivery?: boolean;
     refundCompleted?: boolean;
+    returnProgress?: ReturnProgress | null;
     /** Payment confirmation: update a match, never create (merge.ts). */
     matchOnly?: boolean;
     /** The user chose the order under Review: apply the email to it. */
@@ -134,7 +158,14 @@ export async function applyOrder(
     });
     const found = args.targetPurchaseId
       ? await findTarget(tx, args.userId, args.targetPurchaseId)
-      : await findExisting(tx, args.userId, args.store, args.storeName, order);
+      : await findExisting(
+          tx,
+          args.userId,
+          args.store,
+          args.storeName,
+          args.fromDomain ?? null,
+          order,
+        );
     if (found.kind === "none" && args.targetPurchaseId) {
       return { outcome: "ignored", reason: "purchase_not_found" };
     }
@@ -169,6 +200,7 @@ export async function applyOrder(
       today: args.today,
       outForDelivery: args.outForDelivery,
       refundCompleted: args.refundCompleted,
+      returnProgress: args.returnProgress,
       matchOnly: args.matchOnly,
     });
     if (plan.kind === "ignore")
@@ -283,7 +315,7 @@ export async function applyOrder(
         for (const step of change.steps) {
           const res = applyReturnStep(current, {
             step,
-            on,
+            on: step === "pickup_scheduled" ? (plan.pickupOn ?? on) : on,
             amount: plan.refundAmount ?? null,
           });
           if (!res.ok) continue; // e.g. a late email for a step already passed

@@ -14,6 +14,7 @@ import {
   nextSteps,
   RETURN_STAGE_LABELS,
   RETURN_STEP_LABELS,
+  returnInProgress,
   type JourneyItem,
   type ReturnStep,
 } from "@/lib/purchases/journey";
@@ -81,7 +82,20 @@ export function ItemJourney({
     !delivered && item.returnStage === null && item.itemStatus === "active"
       ? ["cancel_order"]
       : nextSteps(item);
-  const timeline = journeySteps(item);
+  // What happened, and only the next step still to come.
+  const all = journeySteps(item);
+  const next = all.findIndex((s) => !s.done);
+  const timeline = next === -1 ? all : all.slice(0, next + 1);
+
+  // During a return: the next step and the last one ("Got the refund") as
+  // buttons; skipping ahead and ways out sit under "More options".
+  const forward = steps.filter((s) => !SIDE_STEPS.has(s));
+  let shown =
+    returnInProgress(item) && forward.length > 2
+      ? [forward[0], forward[forward.length - 1]]
+      : forward;
+  let more = steps.filter((s) => !shown.includes(s));
+  if (!shown.length) [shown, more] = [more, []];
 
   const run = (step: ReturnStep, date: ISODate | null, money: string | null) =>
     startTransition(async () => {
@@ -210,21 +224,49 @@ export function ItemJourney({
             </OnlineButton>
           </div>
         </div>
-      ) : steps.length ? (
-        <div className="flex flex-wrap gap-2">
-          {steps.map((step, n) => (
-            <OnlineButton
-              key={step}
-              size="sm"
-              variant={
-                SIDE_STEPS.has(step) ? "ghost" : n === 0 ? "default" : "outline"
-              }
-              disabled={pending}
-              onClick={() => click(step)}
-            >
-              {RETURN_STEP_LABELS[step]}
-            </OnlineButton>
-          ))}
+      ) : shown.length ? (
+        <div className="grid gap-2">
+          <div className="flex flex-wrap gap-2">
+            {shown.map((step, n) => (
+              <OnlineButton
+                key={step}
+                size="sm"
+                variant={
+                  SIDE_STEPS.has(step)
+                    ? "ghost"
+                    : step === "cancel_order"
+                      ? "outline"
+                      : n === 0
+                        ? "default"
+                        : "outline"
+                }
+                disabled={pending}
+                onClick={() => click(step)}
+              >
+                {RETURN_STEP_LABELS[step]}
+              </OnlineButton>
+            ))}
+          </div>
+          {more.length ? (
+            <details className="group">
+              <summary className="w-fit cursor-pointer text-sm text-muted-foreground hover:text-foreground">
+                More options
+              </summary>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {more.map((step) => (
+                  <OnlineButton
+                    key={step}
+                    size="sm"
+                    variant={SIDE_STEPS.has(step) ? "ghost" : "outline"}
+                    disabled={pending}
+                    onClick={() => click(step)}
+                  >
+                    {RETURN_STEP_LABELS[step]}
+                  </OnlineButton>
+                ))}
+              </div>
+            </details>
+          ) : null}
         </div>
       ) : null}
     </div>

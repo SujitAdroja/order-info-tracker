@@ -13,10 +13,8 @@ export async function PurchaseHistory({
   const events = await listPurchaseEvents(user, purchaseId);
   if (!events.length) return null;
   return (
-    <section aria-labelledby="history" className="grid gap-3">
-      <h2 id="history" className="font-medium">
-        History
-      </h2>
+    <div className="grid gap-2">
+      <h3 className="text-sm font-medium">History</h3>
       <ol className="grid gap-2 text-sm" data-testid="purchase-history">
         {events.map((e) => (
           <li
@@ -31,6 +29,6 @@ export async function PurchaseHistory({
           </li>
         ))}
       </ol>
-    </section>
+    </div>
   );
 }

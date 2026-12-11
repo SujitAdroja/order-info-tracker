@@ -60,6 +60,7 @@ test("manual purchase shows the correct countdown, then moves to History when re
   );
   // Warranty is hidden (FEATURES.warranty off).
   await expect(page.getByTestId("warranty-end")).toHaveCount(0);
+  await page.getByText("Order details").click();
   await expect(
     page.getByText("10 days from delivery (you set this)"),
   ).toBeVisible();
@@ -122,20 +123,18 @@ test("countdown chips turn red within 3 days and estimates show ~", async ({
     "danger",
   );
 
-  // Not delivered yet → estimated from order date.
+  // Not delivered yet: no return countdown on the order (it's not open yet).
   await addPurchase(page, {
     store: "Flipkart",
     item: "Desk lamp",
     orderDate: today(),
     returnDays: "5",
   });
-  await expect(page.getByTestId("return-countdown")).toHaveText(
-    "Return: ~5 days left",
+  await expect(page.getByTestId("order-progress")).toHaveAttribute(
+    "data-stage",
+    "ordered",
   );
-  await expect(page.getByTestId("return-countdown")).toHaveAttribute(
-    "data-tone",
-    "warning",
-  );
+  await expect(page.getByTestId("return-countdown")).toHaveCount(0);
 });
 
 test("unknown return window: 7-day estimate until the user sets it", async ({
@@ -154,6 +153,7 @@ test("unknown return window: 7-day estimate until the user sets it", async ({
   await expect(page.getByTestId("return-deadline")).toHaveText(
     `About ${formatISODate(addDaysISO(today(), 7))}`,
   );
+  await page.getByText("Order details").click();
   await expect(page.getByText("our estimate")).toBeVisible();
   await page.goto("/dashboard?tab=delivered");
   const card = page
@@ -260,6 +260,7 @@ test("verified store policy fills the return window when left blank", async ({
   await expect(page.getByTestId("return-countdown")).toHaveText(
     "Return: 15 days left",
   );
+  await page.getByText("Order details").click();
   await expect(
     page.getByText("15 days from delivery (store policy)"),
   ).toBeVisible();

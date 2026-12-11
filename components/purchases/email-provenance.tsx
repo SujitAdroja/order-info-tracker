@@ -45,13 +45,10 @@ export async function EmailProvenance({
   if (!emails.length) return null;
 
   return (
-    <section aria-labelledby="stored" className="grid gap-3">
-      <h2 id="stored" className="font-medium">
-        What we stored from your emails
-      </h2>
+    <div className="grid gap-2">
+      <h3 className="text-sm font-medium">Emails</h3>
       <p className="text-sm text-muted-foreground">
-        We read the order details above, then deleted the email itself. For each
-        email we keep only:
+        Read, then deleted. We keep only:
       </p>
       <ul className="grid gap-2" data-testid="email-provenance">
         {emails.map((e) => (
@@ -73,6 +70,6 @@ export async function EmailProvenance({
           </li>
         ))}
       </ul>
-    </section>
+    </div>
   );
 }

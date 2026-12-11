@@ -81,6 +81,39 @@ export function OrderProgress({
       }
     });
 
+  // Delivered: one line is enough (the steps are in the order's history).
+  if (stage === "delivered") {
+    return (
+      <div
+        data-testid="order-progress"
+        data-stage={stage}
+        className="flex flex-wrap items-center justify-between gap-2 text-sm"
+      >
+        <span className="flex items-center gap-2">
+          <span
+            aria-hidden
+            className="grid size-5 place-items-center rounded-full bg-primary text-primary-foreground"
+          >
+            <CheckIcon className="size-3" />
+          </span>
+          <span data-testid="order-eta">
+            {deliveredOn
+              ? `Delivered ${formatISODate(deliveredOn)}.`
+              : "Delivered."}
+          </span>
+        </span>
+        <OnlineButton
+          variant="ghost"
+          size="sm"
+          disabled={pending}
+          onClick={() => go("out_for_delivery")}
+        >
+          Not delivered yet?
+        </OnlineButton>
+      </div>
+    );
+  }
+
   return (
     <section
       aria-labelledby="order-progress"
@@ -89,7 +122,7 @@ export function OrderProgress({
       className="grid gap-4 rounded-xl border bg-card p-4"
     >
       <h2 id="order-progress" className="font-medium">
-        Order progress
+        Delivery
       </h2>
 
       <ol className="grid grid-cols-4 gap-1 text-center text-xs">
@@ -125,26 +158,14 @@ export function OrderProgress({
       </ol>
 
       <p className="text-sm text-muted-foreground" data-testid="order-eta">
-        {stage === "delivered" && deliveredOn
-          ? `Delivered ${formatISODate(deliveredOn)}.`
-          : late
-            ? `Expected ${formatISODate(expected!)} — running late? If it arrived, mark it delivered.`
-            : expected
-              ? `Expected around ${formatISODate(expected)}.`
-              : "No delivery date yet. We'll ask you 5 days after ordering."}
+        {late
+          ? `Expected ${formatISODate(expected!)} — running late? If it arrived, mark it delivered.`
+          : expected
+            ? `Expected around ${formatISODate(expected)}.`
+            : "No delivery date yet. We'll ask you 5 days after ordering."}
       </p>
 
-      {stage === "delivered" ? (
-        <OnlineButton
-          variant="ghost"
-          size="sm"
-          className="-ml-2 justify-self-start"
-          disabled={pending}
-          onClick={() => go("out_for_delivery")}
-        >
-          Not delivered yet?
-        </OnlineButton>
-      ) : picking ? (
+      {picking ? (
         <div className="grid gap-2 sm:grid-cols-[auto_1fr] sm:items-end">
           <div className="grid gap-2">
             <Label htmlFor="delivered-on">Delivered on</Label>

@@ -12,7 +12,17 @@ function itemRow(page: Page, name: string): Locator {
 }
 
 async function step(row: Locator, name: string) {
-  await row.getByRole("button", { name, exact: true }).click();
+  const button = row.getByRole("button", { name, exact: true });
+  const more = row.getByText("More options");
+  // Skipping ahead and ways out sit under "More options".
+  await expect(button.or(more).first()).toBeVisible();
+  if (!(await button.isVisible())) await more.click();
+  await button.click();
+}
+
+/** A one-item order: its card has no name (the page title says it). */
+function onlyItem(page: Page): Locator {
+  return page.getByTestId("item-row");
 }
 
 test("track a return to the refund, and a replacement, per item", async ({
@@ -34,6 +44,7 @@ test("track a return to the refund, and a replacement, per item", async ({
 
   // Unknown window → 7-day estimate, never "needs review".
   await expect(page.getByTestId("return-deadline")).toBeVisible();
+  await page.getByText("Order details").click();
   await expect(page.getByText("our estimate")).toBeVisible();
 
   // Return the mixer for a refund (amount prefilled from its price).
@@ -128,7 +139,7 @@ test("a cancelled order tracks its refund, or closes if nothing was paid", async
   await expect(page).toHaveURL(/\/purchases\/[0-9a-f-]{36}$/);
 
   // Not delivered yet: the only item step is "Order cancelled".
-  const shoes = itemRow(page, "Running shoes");
+  const shoes = onlyItem(page);
   await expect(
     shoes.getByRole("button", { name: "Return for refund" }),
   ).toHaveCount(0);
@@ -140,10 +151,8 @@ test("a cancelled order tracks its refund, or closes if nothing was paid", async
 
   // Cash on delivery: nothing to refund → History.
   await page.getByTestId("purchase-card").click();
-  await step(itemRow(page, "Running shoes"), "Nothing was paid");
-  await expect(
-    itemRow(page, "Running shoes").getByTestId("refund-status"),
-  ).toHaveCount(0);
+  await step(onlyItem(page), "Nothing was paid");
+  await expect(onlyItem(page).getByTestId("refund-status")).toHaveCount(0);
   await page.goto("/dashboard?tab=history");
   await expect(page.getByTestId("purchase-card")).toHaveCount(1);
 });
@@ -160,7 +169,7 @@ test("a return can be called off, or rejected by the store", async ({
   await page.getByLabel("Price").fill("1899");
   await page.getByRole("button", { name: "Save purchase" }).click();
   await expect(page).toHaveURL(/\/purchases\/[0-9a-f-]{36}$/);
-  const fan = itemRow(page, "Table fan");
+  const fan = onlyItem(page);
 
   // Asked for a return, then changed my mind: still mine, still returnable.
   await step(fan, "Return for refund");

@@ -115,6 +115,7 @@ test("forwarded order → review draft → delivered merges → cancelled; raw d
   await expect(callout).toContainText("We couldn't find the item names.");
   // Automatic reading being off isn't a gap in the order: not flagged.
   await expect(callout).not.toContainText("Automatic reading");
+  await page.getByText("Order details").click();
   await expect(page.getByRole("article").getByText(orderId)).toBeVisible();
   await expect(page.getByRole("article").getByText(/₹1,299/)).toBeVisible();
   await expect(page.getByTestId("email-provenance")).toContainText(
@@ -125,10 +126,9 @@ test("forwarded order → review draft → delivered merges → cancelled; raw d
   // 2. Delivered (auto-forwarded) → same purchase, delivery date set (EC-ING-03).
   await post(request, deliveredNotice(to, orderId));
   await eventually(page, purchaseUrl, async () => {
-    await expect(
-      page.locator("dl").getByText("Delivered", { exact: true }),
-    ).toBeVisible();
-    await expect(page.getByText("5 Mar 2026", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("order-eta")).toHaveText(
+      "Delivered 5 Mar 2026.",
+    );
   });
   await expect(page.getByTestId("email-provenance").locator("li")).toHaveCount(
     2,

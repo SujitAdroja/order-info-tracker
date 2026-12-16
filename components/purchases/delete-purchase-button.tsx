@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 
-export function DeletePurchaseButton({ purchaseId }: { purchaseId: string }) {
+export function DeletePurchaseButton({ purchaseId }: Readonly<{ purchaseId: string }>) {
   const [pending, startTransition] = useTransition();
 
   return (

@@ -15,12 +15,12 @@ export function CountdownChip({
   deadline,
   today,
   estimated = false,
-}: {
+}: Readonly<{
   kind: "return" | "warranty";
   deadline: ISODate;
   today: ISODate;
   estimated?: boolean;
-}) {
+}>) {
   const c = countdown(deadline, today, { estimated });
   const prefix = kind === "return" ? "Return" : "Warranty";
   return (

@@ -20,10 +20,10 @@ const TYPE_LABEL: Record<string, string> = {
 export async function EmailProvenance({
   userId,
   purchaseId,
-}: {
+}: Readonly<{
   userId: string;
   purchaseId: string;
-}) {
+}>) {
   const emails = await getDb()
     .select({
       id: inboundEmails.id,

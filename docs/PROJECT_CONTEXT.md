@@ -1,6 +1,6 @@
 # KeepTrack — project context
 
-This file brings another assistant (e.g. ChatGPT) or a new coding session up to speed on KeepTrack, so it can help think through the next features. It describes the product, the decisions already made, how the system works today, its known limits and the open questions. It is committed to the repository so it's the same on every device the owner works from; keep it free of private details (keys, email addresses, forwarding addresses, real order numbers). State as of 8 Dec 2026.
+This file brings another assistant (e.g. ChatGPT) or a new coding session up to speed on KeepTrack, so it can help think through the next features. It describes the product, the decisions already made, how the system works today, its known limits and the open questions. It is committed to the repository so it's the same on every device the owner works from; keep it free of private details (keys, email addresses, forwarding addresses, real order numbers). State as of 17 Dec 2026.
 
 ---
 
@@ -48,7 +48,7 @@ KeepTrack is a web app (installable PWA) for people in India who shop online. It
 - **Email:** Resend (inbound webhooks signed with Svix; outbound magic links and reminder fallbacks). A Postmark inbound format is also supported.
 - **Reading:** html-to-text, unpdf (PDF text), tesseract.js (on-device OCR for screenshots), heic-convert, Anthropic SDK (off).
 - **Notifications:** Web Push (VAPID, via `web-push` for encryption), service worker with notification action buttons.
-- **Tests:** Vitest (472 unit tests), Playwright (173 browser tests across phone and desktop, some desktop- or phone-only, including axe accessibility checks in light and dark, a Google/Gmail mock and a fake NVIDIA AI API). The full browser suite runs for shared-code changes and feature milestones; otherwise the feature's own specs + accessibility.
+- **Tests:** Vitest (488 unit tests), Playwright (177 browser tests across phone and desktop, some desktop- or phone-only, including axe accessibility checks in light and dark, a Google/Gmail mock and a fake NVIDIA AI API). The full browser suite runs for shared-code changes and feature milestones; otherwise the feature's own specs + accessibility.
 
 ---
 
@@ -162,6 +162,8 @@ Pure logic lives in small, heavily tested modules: `lib/deadlines/compute.ts` (r
 **Same order number, store spelled differently (10 Dec 2026):** when the exact store name doesn't match, an order with the same number also matches if its store name equals the email's store name or sender domain once spaces, punctuation and endings like ".com" are ignored (`isSameStore` in `lib/ingest/store-match.ts`). The number alone never matches (small shops all count from #1001); two fits go to Review.
 
 **Simpler order page (11 Dec 2026):** the order page shows only what's needed now: name, store and price; delivery progress (one line once delivered); the return deadline after delivery, hidden during a return; and the next return steps. A return in progress shows the steps done plus the next one, and two buttons (next step and "Got the refund"); skipping ahead, Cancel return, Store rejected it and Undo sit under "More options". Order number, dates, how the return window was worked out, notes, serial numbers, stored emails and history are under a collapsed "Order details". A one-item order has one card for its return (no repeated name).
+
+**Analytics page (17 Dec 2026):** `/analytics`, in the main navigation beside Dashboard. "Right now" (refunds still to come, value still returnable) ignores the period; the rest covers this month, the last 3, 6 or 12 calendar months or all time (`?period=`, default 12; this month also says how spending compares with the same day last month): spent / ordered / refunded, a spending chart by month (by year beyond 24 months) with a table of the numbers, spending by store and category, items returned, average refund and delivery time, and the biggest orders. Rules (`lib/analytics/compute.ts`, pure and unit-tested): spent = ordered − refunds received; refunds count in the month the order was placed; cancelled orders and items aren't counted; currencies are never added together (`?currency=` when there are several); orders without an amount are left out and the page says how many. Charts are plain HTML and CSS, no chart library.
 
 **Dashboard search (3 Dec 2026):** a search box above the dashboard lists finds purchases by store, any item name or order number (order numbers also match without dashes or spaces). Every word must match, in any order; case and accents are ignored. Results come from every list (on the way, delivered, returns, history), grouped under the list they're in. The query lives in `?q=` (survives refresh and back); it updates as you type, `/` focuses the box, Escape clears it. Matching is in memory over the dashboard's purchases (up to 500, newest first): `lib/purchases/search.ts`, box in `components/purchases/dashboard-search.tsx`. Review emails are not searched.
 

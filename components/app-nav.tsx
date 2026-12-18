@@ -1,6 +1,11 @@
 "use client";
 
-import { LayoutDashboardIcon, PlusIcon, SettingsIcon } from "lucide-react";
+import {
+  ChartColumnIcon,
+  LayoutDashboardIcon,
+  PlusIcon,
+  SettingsIcon,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense } from "react";
@@ -8,6 +13,7 @@ import { cn } from "@/lib/utils";
 
 const NAV = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboardIcon },
+  { href: "/analytics", label: "Analytics", icon: ChartColumnIcon },
   { href: "/add", label: "Add", icon: PlusIcon },
   { href: "/settings", label: "Settings", icon: SettingsIcon },
 ] as const;
@@ -84,7 +90,7 @@ function MobileTabs({ isActive }: { isActive: IsActive }) {
       aria-label="Main"
       className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur supports-backdrop-filter:bg-background/80 md:hidden"
     >
-      <ul className="grid grid-cols-3">
+      <ul className="grid grid-cols-4">
         {NAV.map(({ href, label, icon: Icon }) => {
           const active = isActive(href);
           return (
